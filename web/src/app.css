@@ -1,0 +1,31 @@
+#app {
+  display: contents;
+}
+.logo img {
+  width: 35px;
+  height: 35px;
+  flex: none;
+}
+#accountButton .desktop {
+  max-width: 11em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.login form {
+  padding: 0;
+  margin: 0;
+}
+.login input {
+  width: 100%;
+}
+.hero h1,
+.hero .eyebrow {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 740px) {
+  .logo img {
+    width: 25px;
+    height: 25px;
+  }
+}

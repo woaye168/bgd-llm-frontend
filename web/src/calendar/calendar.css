@@ -1,0 +1,11 @@
+html:has(dialog.heatModal[open]) {
+  overflow: hidden;
+}
+
+#heatGrid .heatCell[data-level='unknown']:not(.edge) {
+  background: repeating-linear-gradient(135deg, var(--line) 0 2px, var(--paper) 2px 5px);
+}
+
+.heatModal[data-phase='error'] #dayValue {
+  color: var(--accent);
+}

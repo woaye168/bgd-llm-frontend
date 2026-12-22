@@ -1,0 +1,6 @@
+{
+  "name": "BGD-LLM",
+  "gateway": "https://llm.example.com",
+  "legacy": "https://legacy.example.com/console",
+  "links": {}
+}

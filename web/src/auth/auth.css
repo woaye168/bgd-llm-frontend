@@ -1,0 +1,63 @@
+.bgd-auth {
+  min-width: 0;
+}
+.bgd-auth select {
+  width: 100%;
+  margin-top: 6px;
+}
+.bgd-auth [role='alert'] {
+  color: #bf3935;
+  overflow-wrap: anywhere;
+}
+body.dark .bgd-auth [role='alert'] {
+  color: #ffa8a5;
+}
+.bgd-auth button:disabled,
+.bgd-password button:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+body:has(dialog.bgd-password[open]) {
+  overflow: hidden;
+}
+dialog.bgd-password {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border-radius: 17px;
+  border: 1px solid var(--line);
+  padding: 22px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 20px 75px #12192d29;
+  margin: auto;
+}
+dialog.bgd-password::backdrop {
+  background: #1117286e;
+  backdrop-filter: blur(4px);
+}
+.bgd-password .between {
+  margin-bottom: 15px;
+}
+.bgd-password .between h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.bgd-password .between button {
+  font-size: 24px;
+  line-height: 1;
+  padding: 4px 8px;
+}
+.bgd-password .bgd-auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.bgd-password .bgd-auth label {
+  display: grid;
+  gap: 5px;
+}
+.bgd-password .row {
+  justify-content: flex-end;
+  margin-top: 5px;
+}

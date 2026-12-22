@@ -1,0 +1,29 @@
+name: bgd-llm
+services:
+  web:
+    image: ghcr.io/woaye168/bgd-llm-web:${BGD_VERSION:?Set BGD_VERSION to a published tag}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BGD_PORT:-8088}:8080"
+    volumes:
+      - type: bind
+        source: ./bgd-config.json
+        target: /usr/share/nginx/html/bgd-config.json
+        read_only: true
+        bind: { create_host_path: false }
+    security_opt: ["no-new-privileges:true"]
+  stats:
+    image: ghcr.io/woaye168/bgd-llm-server:${BGD_VERSION:?Set BGD_VERSION to a published tag}
+    restart: unless-stopped
+    environment:
+      NEW_API_URL: ${NEW_API_URL:?New API origin required}
+      NEW_API_ADMIN_USER_ID: ${NEW_API_ADMIN_USER_ID:?New API service user ID required}
+      NEW_API_ADMIN_TOKEN_FILE: /run/secrets/team_token
+      EXCLUDE_USER_IDS: ${EXCLUDE_USER_IDS:-}
+    secrets: [team_token]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+secrets:
+  team_token:
+    file: ./secrets/team_token

@@ -1,0 +1,79 @@
+name: Test and publish
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci --ignore-scripts && npm test && npm run build
+        working-directory: web
+      - run: npx playwright install --with-deps chromium && npm run e2e
+        working-directory: web
+      - run: npm ci --ignore-scripts && npm test && ../web/node_modules/.bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2023 --module nodenext --types node --typeRoots ../web/node_modules/@types src/main.ts test/server.test.ts
+        working-directory: server
+      - run: NEW_API_ADMIN_USER_ID=2 BGD_VERSION=test NEW_API_URL=https://legacy.example.com docker compose config --quiet
+  images:
+    needs: check
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bgd-llm-${{ matrix.module }}:${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        module: [web, server]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./${{ matrix.module }}/Dockerfile
+          load: true
+          tags: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=LicenseRef-MITNC-1.0
+      - name: Smoke test container
+        run: |
+          if [[ '${{ matrix.module }}' == web ]]; then
+            docker run -d --name portal -p 127.0.0.1:8787:8080 -v "$PWD/bgd-config.example.json:/usr/share/nginx/html/bgd-config.json:ro" "$IMAGE"
+            curl --fail --retry 5 --retry-connrefused --retry-all-errors http://127.0.0.1:8787/ | grep 'bgd-assets'
+            curl -fsS http://127.0.0.1:8787/bgd-config.json | grep 'legacy.example.com'
+          else
+            docker run -d --name portal -p 127.0.0.1:8787:8080 --read-only --cap-drop ALL -e NEW_API_URL=https://example.invalid -e NEW_API_ADMIN_TOKEN=synthetic -e NEW_API_ADMIN_USER_ID=2 "$IMAGE"
+          fi
+          curl --fail --retry 5 --retry-connrefused --retry-all-errors http://127.0.0.1:8787/healthz
+      - name: Publish image and export an offline copy
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          docker push "$IMAGE"
+          docker save "$IMAGE" | gzip > bgd-llm-${{ matrix.module }}-linux-amd64.tar.gz
+          sha256sum bgd-llm-*.tar.gz > ${{ matrix.module }}.sha256
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: offline-${{ matrix.module }}
+          path: |
+            bgd-llm-*.tar.gz
+            *.sha256
+          compression-level: 0

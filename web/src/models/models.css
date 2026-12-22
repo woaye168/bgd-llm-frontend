@@ -1,0 +1,66 @@
+/* Production identifiers and protocol lists can be longer than the design examples. */
+#mControls .mApi,
+#mControls .segments,
+#mTeam .mRankHead .row,
+#mTeam .mIdentity {
+  min-width: 0;
+  max-width: 100%;
+}
+#mControls .mApi .segments {
+  flex-wrap: wrap;
+}
+#mControls .mApi button,
+#mCatalog .mProtocols span,
+#mTeam .clear,
+.mDrawer code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#mCatalog .mCard {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+#mTeam .mIdentity b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mTeam .mIdentity > span:last-child {
+  overflow: hidden;
+}
+#mTeam .rankEmpty button {
+  display: inline-flex;
+}
+#mTeam .mRankHead .clear {
+  text-align: left;
+}
+.mDrawer #mDrawerTitle {
+  min-width: 0;
+  max-width: calc(100% - 46px);
+  overflow-wrap: anywhere;
+}
+.mDrawer .mBreak b {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 941px) {
+  #mCatalog.mFew .mCard {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.36fr) minmax(0, 1.25fr) minmax(0, 0.65fr);
+  }
+}
+@media (min-width: 941px) and (max-width: 1179px) {
+  #mCatalog .mCard,
+  #mCatalog.mFew .mCard {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.26fr) minmax(0, 1.24fr) minmax(0, 0.67fr);
+  }
+}
+@media (min-width: 551px) and (max-width: 940px) {
+  #mCatalog > .mCard:last-child:nth-child(odd) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 550px) {
+  #mControls > .segments button:last-child {
+    white-space: normal;
+  }
+}

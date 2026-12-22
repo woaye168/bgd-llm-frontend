@@ -1,0 +1,13 @@
+{
+  "name": "bgd-llm-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "license": "SEE LICENSE IN ../LICENSE",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts",
+    "verify:upstream": "node src/main.ts --verify-upstream"
+  }
+}

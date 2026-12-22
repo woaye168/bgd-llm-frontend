@@ -1,0 +1,13 @@
+**
+!LICENSE
+!server/package*.json
+!server/src/*.ts
+!web/package*.json
+!web/index.html
+!web/vite.config.ts
+!web/tsconfig.json
+!web/src/**
+web/src/**/*.test.*
+!web/public/bgd.svg
+!web/public/third-party.txt
+!web/nginx.conf

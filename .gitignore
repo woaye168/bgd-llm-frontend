@@ -1,0 +1,36 @@
+# 本机配置与凭据
+.agents/
+.private/
+/bgd-config.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+*.local.*
+compose.override.*
+
+# 运行数据与本地排障文件
+data/
+backups/
+logs/
+*.log
+*.db
+*.db-*
+*.sqlite*
+*.har
+*.sql
+*.dump
+
+# 依赖、构建和测试输出
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+/bin/
+.DS_Store
+Thumbs.db
