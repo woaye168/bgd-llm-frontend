@@ -6,56 +6,73 @@ on:
     tags: ['v*']
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - name: Check both packages, lockfiles and deployment version
+        run: |
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const fs = require('node:fs')
+          const version = require('./web/package.json').version
+          assert.match(version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/)
+          for (const app of ['web', 'server']) {
+            const lock = require(`./${app}/package-lock.json`)
+            assert.equal(require(`./${app}/package.json`).version, version)
+            assert.equal(lock.version, version)
+            assert.equal(lock.packages[''].version, version)
+          }
+          const tag = `v${version}`
+          const lines = fs.readFileSync('.env.example', 'utf8').split(/\r?\n/)
+          assert.deepEqual(lines.filter(line => line.startsWith('BGD_VERSION=')), [`BGD_VERSION=${tag}`])
+          if (process.env.GITHUB_REF_TYPE === 'tag') assert.equal(process.env.GITHUB_REF_NAME, tag)
+          NODE
       - run: npm ci --ignore-scripts && npm test && npm run build
         working-directory: web
       - run: npx playwright install --with-deps chromium && npm run e2e
         working-directory: web
       - run: npm ci --ignore-scripts && npm test && ../web/node_modules/.bin/tsc --noEmit --strict --allowImportingTsExtensions --target ES2023 --module nodenext --types node --typeRoots ../web/node_modules/@types src/main.ts test/server.test.ts
         working-directory: server
-      - run: NEW_API_ADMIN_USER_ID=2 BGD_VERSION=test NEW_API_URL=https://legacy.example.com docker compose config --quiet
+      - name: Validate Compose from the public templates
+        run: |
+          cp bgd-config.example.json bgd-config.json
+          mkdir -p secrets
+          printf 'synthetic' > secrets/team_token
+          NEW_API_ADMIN_USER_ID=2 docker compose --env-file .env.example config --quiet
   images:
     needs: check
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/bgd-llm-${{ matrix.module }}:${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || github.sha }}
-    permissions:
-      contents: read
-      packages: write
+      MODULE: ${{ matrix.module }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       matrix:
         module: [web, server]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: docker/login-action@v3
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ./${{ matrix.module }}/Dockerfile
-          load: true
-          tags: ${{ env.IMAGE }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.licenses=LicenseRef-MITNC-1.0
+      - name: Build without registry credentials
+        run: |
+          tag=$GITHUB_SHA
+          if [[ $GITHUB_REF_TYPE == tag ]]; then tag=$GITHUB_REF_NAME; fi
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bgd-llm-$MODULE:$tag"
+          docker build --platform linux/amd64 -t "$image" -f "$MODULE/Dockerfile" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label 'org.opencontainers.image.licenses=LicenseRef-MITNC-1.0' .
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
       - name: Smoke test container
         run: |
-          if [[ '${{ matrix.module }}' == web ]]; then
+          if [[ $MODULE == web ]]; then
             docker run -d --name portal -p 127.0.0.1:8787:8080 -v "$PWD/bgd-config.example.json:/usr/share/nginx/html/bgd-config.json:ro" "$IMAGE"
             curl --fail --retry 5 --retry-connrefused --retry-all-errors http://127.0.0.1:8787/ | grep 'bgd-assets'
             curl -fsS http://127.0.0.1:8787/bgd-config.json | grep 'legacy.example.com'
@@ -63,17 +80,100 @@ jobs:
             docker run -d --name portal -p 127.0.0.1:8787:8080 --read-only --cap-drop ALL -e NEW_API_URL=https://example.invalid -e NEW_API_ADMIN_TOKEN=synthetic -e NEW_API_ADMIN_USER_ID=2 "$IMAGE"
           fi
           curl --fail --retry 5 --retry-connrefused --retry-all-errors http://127.0.0.1:8787/healthz
-      - name: Publish image and export an offline copy
+      - name: Export the tested image
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: |
-          docker push "$IMAGE"
-          docker save "$IMAGE" | gzip > bgd-llm-${{ matrix.module }}-linux-amd64.tar.gz
-          sha256sum bgd-llm-*.tar.gz > ${{ matrix.module }}.sha256
-      - uses: actions/upload-artifact@v4
+          archive="bgd-llm-$MODULE-linux-amd64.tar.gz"
+          docker save "$IMAGE" | gzip > "$archive"
+          sha256sum "$archive" > "$MODULE.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         with:
           name: offline-${{ matrix.module }}
           path: |
-            bgd-llm-*.tar.gz
-            *.sha256
+            bgd-llm-${{ matrix.module }}-linux-amd64.tar.gz
+            ${{ matrix.module }}.sha256
+          if-no-files-found: error
+          overwrite: true
           compression-level: 0
+
+  release:
+    needs: images
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    concurrency: release-${{ github.repository }}-${{ github.ref }}
+    permissions:
+      contents: write
+      packages: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: offline-*
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/release
+      - name: Check both archives and the exact seven public assets before publishing
+        run: |
+          dest="$RUNNER_TEMP/release"
+          cp compose.yaml bgd-config.example.json "$dest/"
+          cp .env.example "$dest/default.env.example"
+          NEW_API_ADMIN_USER_ID=2 docker compose --env-file .env.example config --images | sort > "$RUNNER_TEMP/compose-images"
+          cd "$dest"
+          assets=(compose.yaml bgd-config.example.json default.env.example)
+          for module in web server; do
+            archive="bgd-llm-$module-linux-amd64.tar.gz"
+            assets+=("$archive" "$module.sha256")
+            sha256sum "$archive" | cmp - "$module.sha256"
+            docker load -i "$archive"
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bgd-llm-$module:$TAG"
+            grep -Fxq "$image" "$RUNNER_TEMP/compose-images"
+            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = "linux/amd64 $GITHUB_SHA"
+          done
+          for file in "${assets[@]}"; do test -s "$file" && test ! -L "$file" || exit 1; done
+          sha256sum "${assets[@]}" | sort > "$RUNNER_TEMP/expected"
+      - name: Publish the draft only after both GHCR pushes succeed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          # Refuse to overwrite public assets or to adopt an unrelated draft.
+          marker="<!-- bgd-release:$GITHUB_SHA -->"
+          root="repos/$GH_REPO"
+          check_tag() {
+            local sha
+            sha=$(gh api "$root/git/ref/tags/$TAG" --jq '.object.sha')
+            if [[ $sha != "$GITHUB_SHA" ]]; then
+              sha=$(gh api "$root/git/tags/$sha" --jq '.object.sha')
+            fi
+            test "$sha" = "$GITHUB_SHA"
+          }
+          check_tag
+          existing=$(gh api --paginate "$root/releases?per_page=100" | jq -s --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
+          if [[ $existing == '[]' ]]; then
+            notes=$(printf '%s\n\n[部署与更新](%s/%s/blob/%s/docs/install.md) · Linux amd64 · 下载 default.env.example 后另存为 .env。\n' "$marker" "$GITHUB_SERVER_URL" "$GH_REPO" "$TAG")
+            gh release create "$TAG" --draft --verify-tag --target "$GITHUB_SHA" --title "BGD-LLM $TAG" --generate-notes --notes "$notes"
+          else
+            jq -e --arg marker "$marker" 'length == 1 and .[0].draft and (.[0].body | contains($marker))' <<< "$existing" >/dev/null
+          fi
+          mapfile -t files < <(cut -c 67- "$RUNNER_TEMP/expected")
+          test "${#files[@]}" = 7
+          gh release upload "$TAG" "${files[@]}" --clobber
+          gh release view "$TAG" --json isDraft,assets | jq -er '
+            if .isDraft and (.assets | length) == 7 and all(.assets[]; .state == "uploaded" and .size > 0 and (.digest | startswith("sha256:")))
+            then .assets[] | "\(.digest[7:])  \(.name)" else error("Incomplete draft") end' | sort | cmp - "$RUNNER_TEMP/expected"
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/registry.XXXXXX")
+          export DOCKER_CONFIG
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for module in web server; do
+            docker push "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/bgd-llm-$module:$TAG"
+          done
+          check_tag
+          gh release edit "$TAG" --draft=false
+          gh release view "$TAG" --json isDraft,url | jq -er 'select(.isDraft == false) | .url'

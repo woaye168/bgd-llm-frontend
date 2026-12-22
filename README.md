@@ -1,34 +1,97 @@
-# bgd-llm-frontend
+<p align="center"><img src="web/public/bgd.svg" width="76" alt="BGD"></p>
+<h1 align="center">BGD-LLM</h1>
+<p align="center">给小团队使用的 New API 成员控制台</p>
+<p align="center">
+  <a href="https://github.com/woaye168/bgd-llm-frontend/releases/latest"><img alt="最新发行版" src="https://img.shields.io/github/v/release/woaye168/bgd-llm-frontend?color=2866ce"></a>
+  <a href="https://github.com/woaye168/bgd-llm-frontend/actions/workflows/release.yml"><img alt="测试与构建" src="https://github.com/woaye168/bgd-llm-frontend/actions/workflows/release.yml/badge.svg?branch=main"></a>
+  <a href="docs/install.md"><img alt="Docker Compose" src="https://img.shields.io/badge/Docker-Compose-176ce5?logo=docker&logoColor=white"></a>
+  <a href="LICENSE"><img alt="MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-555"></a>
+</p>
+<p align="center"><a href="docs/install.md"><strong>安装与更新</strong></a> · <a href="https://github.com/woaye168/bgd-llm-frontend/releases/latest">下载离线包</a> · <a href="docs/verification.md">指标说明</a> · <a href="docs/delivery-plan.md">参与维护</a></p>
 
-工作室自用的独立 New API 成员控制台。React 19、TypeScript、Vite 和 Node.js 24。保留官方登录、模型网关和管理后台，新增个人用量、密钥操作、模型健康与团队统计。一个部署对接一个 New API 实例。
+![个人概览：查看用量趋势、排行及请求记录](docs/screenshots/overview.png)
 
-**[部署与更新](docs/install.md)** · [版本下载](https://github.com/woaye168/bgd-llm-frontend/releases) · [接入范围与已知限制](docs/verification.md)
+BGD-LLM 让成员在一个页面查清楚用量来自哪把密钥、哪个模型、哪次请求。它使用现有的 [New API](https://github.com/QuantumNous/new-api) 账号，不接管推理流量，也不另建管理后台。
 
-使用前请确认已有 New API、独立的原版入口和获授权的团队统计数据源。本项目不代替模型网关。通过公开配置只传递站点名称与地址，不传递管理令牌。已按 New API `v1.0.0-rc.53` 核对，其他版本请先验证接口契约。
+| 页面 | 可以做什么 |
+| --- | --- |
+| 个人概览 | 按日期、模型或密钥查看趋势和请求明细，区分套餐与钱包扣减，查看全年活动日历。 |
+| 模型目录 | 查询可用模型、接入协议、团队排行和近期请求结果。每个色块代表一次请求，最多 50 条；灰色表示结果不明。 |
+| 密钥管理 | 创建、编辑、停用或删除本人密钥，按授权范围选择分组与模型，从密钥跳转到用量记录。 |
 
-## 项目边界（2026-12-22 已确认）
+## 界面预览
 
-- 以 V6.0 定稿交互为基线，自建设计系统与业务组件，按需使用无样式的基础库。只做首页、登录、个人概览、模型、密钥和旧版入口。正式构建不带演示账号、模拟数据或调试入口。
-- 账号由管理员在原版开通。New API 是身份、分组、模型、密钥、订阅、计费和调用记录的唯一业务来源。**不做管理后台、不做多租户、不做跨站点管理**，也不维护第二份模型清单。
-- 新旧站分域、分别登录，使用同一套官方账号。站点、旧版入口及模型网关地址通过部署配置提供。独立前端和只读统计服务分别打包，建议单独一套 Compose 编排。推理请求不经过门户。
-- 部署方须配置获授权的团队统计数据源，不提供无此授权的独立安装模式。普通成员不需要管理权限；服务端验证成员身份后只返回允许展示的汇总，不能把管理凭据交给前端。
-- 通过统一适配层接入官方 HTTP API。先验证官方汇总，再按缺口增量派生，默认不连业务库，不写官方表或缓存。普通成员可以查看经授权的团队聚合，不能看到其他人的明细。
-- 个人和团队统计可以先展示同一权限范围的缓存，再后台更新。操作结果、权限、当前额度和密钥状态以官方最新答复为准。退出、换号、权限变更时清除不再可见的数据。
+以下截图由正式 Web 构建和合成数据生成。点击图片可查看原图。
 
-## 本地开发
+![模型目录与所选日期内的近期请求](docs/screenshots/models.png)
 
-Node 24，在 `web` 中执行 `npm ci`、`npm test`、`npm run build`；用 `npx playwright install chromium` 和 `npm run e2e` 跑合成浏览器验收（Windows 默认使用已安装的 Chrome）。`npm run dev` 启动本地页面；开发代理读取 `NEW_API_URL`，只使用获准的测试实例。不要把任何服务凭据传给 Vite。
+<details>
+<summary>首页与登录</summary>
 
-在 `server` 中执行 `npm ci`、`npm test`。通过服务端环境变量配置固定上游和专用授权，`npm run verify:upstream` 只读检查所需的管理路由，`npm start` 监听 8080。不要直接对公网暴露统计端口。Docker 构建以仓库根为上下文。
+![首页](docs/screenshots/home.png)
+![登录](docs/screenshots/login.png)
 
-## 工程说明
+</details>
+<details>
+<summary>套餐、单次请求与全年日历</summary>
 
-1. [工程和部署决策](docs/architecture.md)：已确认范围、后端选型条件、双域路由和上线方式。
-2. [官方数据能力与缺口](docs/new-api-contract.md)：按页面查数据来源、时间粒度、授权和对账条件。
-3. [行动计划](docs/delivery-plan.md)：首轮验证、存储决策与各阶段验收。
+![套餐详情](docs/screenshots/subscription.png)
+![单次请求详情](docs/screenshots/request.png)
+![全年日历](docs/screenshots/calendar.png)
 
-## 源码发布与许可
+</details>
+<details>
+<summary>团队排行、密钥列表与创建</summary>
 
-Copyright (c) 2026 BGD。原创部分采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是有特定主体限制的源码可用许可，不是标准 MIT，也不是非商业许可。第三方依赖、图标和字体遵循各自条款。
+![团队成员与模型分布](docs/screenshots/member.png)
+![本人密钥](docs/screenshots/keys.png)
+![创建密钥](docs/screenshots/create-key.png)
 
-只使用通用示例和合成测试数据。真实地址、组织名单、部署配置、密钥、原始响应、内部截图与运维资料均不提交。接入地址和品牌信息可随部署替换，不需要改代码或维护后台。
+</details>
+<details>
+<summary>暗色与移动端</summary>
+
+![暗色概览](docs/screenshots/overview-dark.png)
+![暗色模型页](docs/screenshots/models-dark.png)
+<p><img src="docs/screenshots/mobile-overview.png" alt="手机概览" width="32%"> <img src="docs/screenshots/mobile-models.png" alt="手机模型" width="32%"> <img src="docs/screenshots/mobile-keys.png" alt="手机密钥" width="32%"></p>
+
+</details>
+
+## 是否适合你的团队？
+
+- 已有一个可用的 New API 实例。适配基线为 `v1.0.0-rc.53`，其他版本先核对[接口契约](docs/new-api-contract.md)。
+- 有两个 HTTPS 域名：新版门户和原版控制台各自登录。账号、计费、模型和调用记录仍由同一实例管理。
+- 团队同意登录成员查看其可见模型的团队排行和聚合数据，包含昵称与掩码账号。**不适合开放注册或需要组织间隔离的站点。**
+- 能为服务端提供独立统计账号及 `user:read`、`log:read` 授权。不要使用 Root 凭据或把服务令牌放进 Web 配置。
+
+## 快速安装
+
+准备 Linux amd64、Docker 与 Compose 插件。可从 [Release](https://github.com/woaye168/bgd-llm-frontend/releases/latest) 下载部署附件，也可以检出稳定标签：
+
+```sh
+git clone --depth 1 --branch v1.1.0 https://github.com/woaye168/bgd-llm-frontend.git || exit 1
+mkdir -m 700 bgd-llm && cd bgd-llm || exit 1
+cp ../bgd-llm-frontend/compose.yaml .
+cp ../bgd-llm-frontend/.env.example .env
+cp ../bgd-llm-frontend/bgd-config.example.json bgd-config.json
+mkdir -m 700 secrets
+```
+
+按[部署指南](docs/install.md#config)填写服务端环境和公开站点地址，安全挂载 `secrets/team_token`，确认容器用户可读。使用发行附件时，环境模板名为 `default.env.example`。配置完毕后：
+
+```sh
+# 在线方式；离线安装见部署指南
+docker compose pull && \
+  docker compose run --rm --no-deps -T stats node src/main.ts --verify-upstream && \
+  docker compose up -d --wait
+```
+
+**预检失败不要启动或切换入口。** 默认仅在 `127.0.0.1:8088` 提供站点。入口代理只将 `/`、`/bgd-config.json`、`/bgd.svg`、`/bgd-assets/`、`/bgd-api/` 交给 Web；官方 `/api/`、推理路径和回调保持原样。宝塔、Nginx、权限排障与回退请见[完整安装说明](docs/install.md)。
+
+## 工程与许可
+
+React 19 + TypeScript + Vite 提供页面，Node.js 24 统计服务按当前成员权限裁剪团队数据。两个容器均不直连业务库。详见[架构](docs/architecture.md)、[开发与发布](docs/delivery-plan.md)。镜像：[Web](https://github.com/woaye168/bgd-llm-frontend/pkgs/container/bgd-llm-web) · [统计服务](https://github.com/woaye168/bgd-llm-frontend/pkgs/container/bgd-llm-server)。
+
+Copyright (c) 2026 BGD。原创部分采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，标识 `LicenseRef-MITNC-1.0`。这是有特定主体限制的源码可用许可，不是标准 MIT，也不是非商业许可。
+
+感谢 New API、React、TanStack Query 和 LobeHub。项目通过 HTTP 对接独立部署的 [New API（AGPLv3）](https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.53/LICENSE)。[第三方组件及图标声明](web/public/third-party.txt)单独保留，商标归原权利人所有。
