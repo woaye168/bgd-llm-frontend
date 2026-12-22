@@ -1,3 +1,5 @@
+import { modelIcon, modelTone } from './brands'
+
 export interface Pricing {
   data:
     | {
@@ -26,46 +28,13 @@ export interface Protocol {
   path?: string
 }
 
-export function splitCopy(raw?: string) {
-  const source = raw?.trim() ?? ''
-  const fields: { task?: string; spec?: string; more?: string } = {}
-  const plain: string[] = []
-  for (const line of source
-    .split(/[\r\n|｜]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)) {
-    const match = line.match(/^(用途|场景|特点|规格|说明)\s*[:：]\s*(.*)$/)
-    if (!match) plain.push(line)
-    else if (match[2]) {
-      const key = /用途|场景/.test(match[1]) ? 'task' : match[1] === '说明' ? 'more' : 'spec'
-      fields[key] ??= match[2]
-    }
-  }
-  if (!fields.task && !fields.spec && plain.length === 1) {
-    const text = plain[0],
-      at = text.search(/（默认|\(默认|[，。；]/)
-    if (at > 0 && at < text.length - 1)
-      plain.splice(0, 1, text.slice(0, at), text.slice(at).replace(/^[，。；]\s*/, ''))
-  }
-  const task = fields.task || plain.shift() || fields.more || fields.spec || ''
-  return { source, task, spec: fields.spec && fields.spec !== task ? fields.spec : plain.join(' · ') }
-}
-
-// These families select artwork only. Access, protocol support and order always come from the instance.
-const brands = [
-  ['deepseek', /deepseek/i, '#397cec'],
-  ['kimi', /kimi|moonshot/i, '#0aa38b'],
-  ['gpt', /openai|gpt/i, '#7956df'],
-  ['minimax', /minimax/i, '#ec8a35'],
-  ['claude', /anthropic|claude/i, '#e77d41'],
-  ['gemini', /google|gemini/i, '#397cec'],
-] as const
-function artwork(hints: (string | undefined)[]) {
-  for (const hint of hints) {
-    const brand = hint && brands.find(([, pattern]) => pattern.test(hint))
-    if (brand) return { glyph: brand[0], tone: brand[2] }
-  }
-  return { glyph: 'model', tone: '#78839f' }
+// A display-only restriction may narrow, never extend, the advertised protocols.
+function memberProtocols(description: string, advertised: string[]) {
+  const onlyResponses =
+    /^(?:接入[：:]\s*仅使用\s*responses|只支持[「『]responses[」』]接口调用)\s*(?:[。|｜]|$)/im.test(
+      description,
+    )
+  return onlyResponses && advertised.includes('openai-response') ? ['openai-response'] : advertised
 }
 
 export function catalog(pricing: Pricing, allowed: string[] | null) {
@@ -81,7 +50,10 @@ export function catalog(pricing: Pricing, allowed: string[] | null) {
     )
     .map((row) => {
       const vendor = row.vendor_id === undefined ? undefined : vendors.get(row.vendor_id)
-      const protocols: Protocol[] = [...new Set(row.supported_endpoint_types ?? [])]
+      const source = row.description?.trim() ?? ''
+      const protocols: Protocol[] = [
+        ...new Set(memberProtocols(source, row.supported_endpoint_types ?? [])),
+      ]
         .filter(Boolean)
         .map((type) => {
           const path = pricing.supported_endpoint?.[type]?.path
@@ -93,8 +65,10 @@ export function catalog(pricing: Pricing, allowed: string[] | null) {
         })
       return {
         name: row.model_name,
-        ...artwork([row.icon, vendor?.icon, vendor?.name, row.model_name]),
-        ...splitCopy(row.description),
+        source,
+        vendor: vendor?.name?.trim(),
+        icon: modelIcon(row.icon, vendor?.icon),
+        tone: modelTone(row.model_name, vendor?.name, row.icon, vendor?.icon),
         protocols,
       }
     })
@@ -115,8 +89,6 @@ export function preset(period: number, now: number) {
   const back = [0, 1, (shanghai.getUTCDay() + 6) % 7, shanghai.getUTCDate() - 1][period] ?? 0
   return { start: today - back * 86400, end: period === 1 ? today - 1 : now }
 }
-export const batchSize = (width: number) => (width <= 550 ? 3 : width < 1180 ? 4 : 5)
-
 export type Metric = 'requests' | 'tokens'
 export type Order = Metric | 'people'
 interface Totals {
@@ -207,61 +179,3 @@ export const short = (value: number) =>
     : value >= 1e4
       ? `${(Math.round(value / 100) / 100).toFixed(2)}万`
       : num(value)
-
-type PerformancePoint = { success_rate?: number; avg_ttft_ms?: number; avg_tps?: number }
-export interface Performance {
-  summary?: PerformancePoint | null
-  groups?: PerformancePoint[] | null
-  window_start?: number
-  window_end?: number
-  series?: (PerformancePoint & { ts: number })[] | null
-}
-const validRate = (rate?: number): rate is number =>
-  typeof rate === 'number' && rate >= 0 && rate <= 100
-const positive = (v?: number): v is number => typeof v === 'number' && v > 0 && Number.isFinite(v)
-export const healthLabels = {
-  excellent: '运行正常',
-  good: '运行正常',
-  warning: '部分异常',
-  critical: '服务异常',
-  unknown: '暂无数据',
-}
-// The official success-rate bands measure reliability, not generation speed.
-function grade(rate?: number): keyof typeof healthLabels {
-  if (!validRate(rate)) return 'unknown'
-  if (rate === 100) return 'excellent'
-  if (rate >= 90) return 'good'
-  return rate >= 70 ? 'warning' : 'critical'
-}
-function metrics(point?: PerformancePoint | null) {
-  return {
-    state: grade(point?.success_rate),
-    rate: validRate(point?.success_rate) ? `${point.success_rate.toFixed(2)}%` : '—',
-    speed: positive(point?.avg_tps) ? `${+point.avg_tps.toFixed(1)} t/s` : '—',
-    first: positive(point?.avg_ttft_ms) ? `${(point.avg_ttft_ms / 1000).toFixed(2)} s` : '—',
-  }
-}
-export function health(data: Performance | undefined, now: number) {
-  const end = Math.min(data?.window_end ?? now, now)
-  const start = Math.floor(now / 3600) * 3600 - 23 * 3600
-  const hours = Array.from({ length: 24 }, () => [] as PerformancePoint[])
-  for (const point of data?.series ?? []) {
-    if (point.ts > end || point.ts < (data?.window_start ?? start) || !validRate(point.success_rate))
-      continue
-    hours[Math.floor((point.ts - start) / 3600)]?.push(point)
-  }
-  const buckets = hours.map((points, i) => {
-    // Some sites sample more frequently. Without sample weights, show the
-    // lowest-success observation and its own timings, not a made-up average.
-    const sample = points.reduce<PerformancePoint | undefined>(
-      (worst, p) => (!worst || p.success_rate! < worst.success_rate! ? p : worst),
-      undefined,
-    )
-    return { time: start + i * 3600, multiple: points.length > 1, ...metrics(sample) }
-  })
-  const summary = data?.summary
-  const first = data?.groups?.map((group) => group.avg_ttft_ms).filter(positive) ?? []
-  const ttft = summary?.avg_ttft_ms ?? (first.length === 1 ? first[0] : undefined)
-  const { state: current, ...values } = metrics(summary && { ...summary, avg_ttft_ms: ttft })
-  return { buckets, current, ...values }
-}

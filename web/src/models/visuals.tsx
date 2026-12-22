@@ -3,51 +3,13 @@ import { Icon, toast } from '../shared'
 import type { Model, Person } from './domain'
 
 export const tone = (model: Model) => ({ '--tone': model.tone }) as CSSProperties
-const paths = new Map([
-  ['deepseek', 'M2 5h12a9 9 0 1 1 0 18H2l4-5h8a4 4 0 0 0 0-8H6Zm1 7h11l-3 4H0Z'],
-  ['kimi', 'M4 4H9V13L18 4H25L14 15L25 24H18L9 16V24H4Z'],
-  ['minimax', 'M1 21V7h4l4 7 4-10h3l4 10 4-7h3v14h-4v-6l-3 6h-2l-4-10-4 10H8l-3-6v6Z'],
-  ['gemini', 'M14 1Q15 13 27 14Q15 15 14 27Q13 15 1 14Q13 13 14 1Z'],
-])
 export function Emblem({ model }: { model: Model }) {
-  const glyph = model.glyph
   return (
-    <span
-      aria-hidden="true"
-      className={'mGlyph' + (glyph === 'model' ? ' moreGlyph' : '')}
-      style={tone(model)}
-    >
-      {glyph === 'model' ? (
-        <Icon name="model" />
+    <span aria-hidden="true" className="mGlyph" style={tone(model)}>
+      {model.icon ? (
+        <img className={model.icon.mono ? 'monoLogo' : ''} src={model.icon.src} alt="" />
       ) : (
-        <svg viewBox="0 0 28 28">
-          {glyph === 'gpt' ? (
-            Array.from({ length: 6 }, (_, i) => (
-              <ellipse
-                key={i}
-                transform={`rotate(${60 * i} 14 14)`}
-                cx="14"
-                cy="8.7"
-                rx="5.5"
-                ry="6.8"
-                stroke="currentColor"
-                fill="none"
-                strokeWidth="1.65"
-              />
-            ))
-          ) : glyph === 'claude' ? (
-            Array.from({ length: 12 }, (_, i) => (
-              <path
-                key={i}
-                transform={`rotate(${30 * i} 14 14)`}
-                fill="currentColor"
-                d="M12.4 1h3.2l-1 13h-1.2Z"
-              />
-            ))
-          ) : (
-            <path fill="currentColor" d={paths.get(glyph)} />
-          )}
-        </svg>
+        Array.from(model.name)[0]?.toUpperCase()
       )}
     </span>
   )

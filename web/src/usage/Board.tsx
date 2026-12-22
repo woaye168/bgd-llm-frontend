@@ -3,7 +3,7 @@ import { Icon } from '../shared'
 import { num, orderRows, rateHint, rateLabel, short, type Ranked } from './domain'
 import { animate, Copy, Sort, useHoverPanel, vars, type Ordering } from './ui'
 
-const colors = ['#635bfa', '#12b99a', '#4088ec', '#f3a249', '#b96bdb', '#d67948']
+import { modelTone } from '../models/brands'
 const columns = [
   ['tokens', 'Token'],
   ['requests', '请求次数'],
@@ -135,6 +135,7 @@ export default function Board({ kind, rows, active, pick, loading, error }: Prop
               <div
                 key={r.id}
                 className={'columns item' + (chosen ? ' chosen' : '')}
+                style={model ? vars({ '--bar': modelTone(r.name) }) : undefined}
                 data-id={r.id}
                 data-name={r.name}
                 role="button"
@@ -155,10 +156,7 @@ export default function Board({ kind, rows, active, pick, loading, error }: Prop
                   {chosen ? (
                     <Icon name="x" />
                   ) : model ? (
-                    <i
-                      className="mini"
-                      style={vars({ '--c': colors[r.name.charCodeAt(0) % colors.length] })}
-                    >
+                    <i className="mini" style={vars({ '--c': 'var(--bar)' })}>
                       {r.name.slice(0, 1).toUpperCase()}
                     </i>
                   ) : (

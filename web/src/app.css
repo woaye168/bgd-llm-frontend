@@ -1,6 +1,9 @@
 #app {
   display: contents;
 }
+body.dark {
+  --model-ink: #e1e4ea;
+}
 .logo img {
   width: 35px;
   height: 35px;
@@ -22,6 +25,22 @@
 .hero h1,
 .hero .eyebrow {
   overflow-wrap: anywhere;
+}
+.hero .hero-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+}
+.public .hero p {
+  max-width: 100%;
+  text-wrap: balance;
+}
+@media (min-width: 691px) {
+  /* Align the visible stem of B with the button, not the glyph's side bearing. */
+  .public .hero .brand-leading-b {
+    margin-inline-start: -0.07em;
+  }
 }
 @media (max-width: 740px) {
   .logo img {

@@ -1,5 +1,6 @@
 import { list, loadConfig, newApi, record } from './new-api.ts'
 import { createApp } from './server.ts'
+import { logPage } from './model-health.ts'
 
 async function main() {
   const config = loadConfig(process.env)
@@ -11,7 +12,9 @@ async function main() {
     list(record(await api.admin('/api/user/', { p: 1, page_size: 1 }, signal)).items)
     list(await api.admin('/api/data/flow', range, signal))
     list(await api.admin('/api/data/', range, signal))
-    console.log('New API: team aggregation routes accessible.')
+    // Check log:read without selecting a real model or returning log contents.
+    await logPage(api, { model: 'bgd-permission-check', start: end_timestamp, end: end_timestamp }, 1, 1, signal)
+    console.log('New API: statistics checks passed.')
     return
   }
   const server = createApp(config)

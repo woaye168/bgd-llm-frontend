@@ -16,7 +16,7 @@ install -d -m 700 secrets
 
 | 键 | 值 |
 |---|---|
-| `BGD_VERSION` | 两镜像的同一版本，如 `v1.0.0`，不跟随 latest |
+| `BGD_VERSION` | 两镜像的同一版本，如 `v1.1.0`，不跟随 latest |
 | `BGD_PORT` | 宿主机回环端口，默认 8088，仅供现有入口代理访问 |
 | `NEW_API_URL` | 统计容器可达的官方实例根地址，不带 `/api`。优先可信 HTTPS，容器内的 localhost 不是宿主机 |
 | `NEW_API_ADMIN_USER_ID` | 部署方授权的统计服务账号数字 ID，必须与下述凭据匹配 |
@@ -28,6 +28,10 @@ install -d -m 700 secrets
 
 ## 2. 拉取和验收容器
 
+从 v1.1.0 起，除上文三条接口，还需 `GET /api/log/` 按模型有界读取近期请求样本。rc.53 使用独立非 Root 管理账号，令牌仅勾选 `user:read` 与 `log:read`。
+
+确认只含公开信息的 `bgd-config.json` 对容器内非 root 的 Nginx 可读（如文件模式 `0644`）。若面板把公开文件改成仅 root 可读，访问会返回 403。**不要**把此权限套用到整个目录、`.env` 或 `secrets`。
+
 ```sh
 docker compose config --quiet
 docker compose pull
@@ -35,6 +39,7 @@ docker compose run --rm --no-deps stats node src/main.ts --verify-upstream
 docker compose up -d --wait
 docker compose ps
 curl -fsS http://127.0.0.1:8088/healthz
+curl -fsS -o /dev/null http://127.0.0.1:8088/bgd-config.json
 ```
 
 若注册表不可达，可改用同一 Release 的两个离线压缩包。先用 `sha256sum -c web.sha256` 和 `sha256sum -c server.sha256` 验证下载，再以 `docker load -i bgd-llm-web-linux-amd64.tar.gz` 和 `docker load -i bgd-llm-server-linux-amd64.tar.gz` 导入，跳过 `pull`。端口按实际值替换。健康接口仅表明进程在运行；上游权限还需预检和成员实测。

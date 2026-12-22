@@ -20,34 +20,78 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
-.mHealthTip {
-  position: fixed;
-  z-index: 30;
-  pointer-events: none;
-  width: max-content;
-  min-width: min(190px, 94vw);
-  max-width: min(300px, 94vw);
-  padding: 11px 14px;
-  border-radius: 11px;
-  background: #171c31;
-  color: white;
-  box-shadow: 0 8px 28px #0002;
-  font-size: 12px;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
+.mGlyph {
+  font-weight: 650;
+  color: var(--ink);
 }
-.mHealthTip > div {
-  color: #c2c9de;
+.mGlyph img {
+  display: block;
+  width: 69%;
+  height: 69%;
+  object-fit: contain;
+}
+.dark .mGlyph img.monoLogo {
+  filter: brightness(0) invert(1);
+}
+#mCatalog .mCard .mIntro {
   display: flex;
-  justify-content: space-between;
-  gap: 16px;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
 }
-.mHealthTip b {
-  color: white;
-  font-weight: 550;
+#mCatalog .mCard .mSpec,
+#mCatalog .mName span,
+.mDrawer .mSettings p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  overflow: visible;
+  text-overflow: clip;
+  max-height: none;
+  height: auto;
+  display: block;
 }
-.mHealthTip div:first-of-type {
-  margin-bottom: 4px;
+#mCatalog .mCard .mSpec {
+  flex: 1 0 auto;
+  line-height: 1.65;
+  font-size: 13px;
+}
+#mCatalog .mCard .mProtocols {
+  margin-top: 10px;
+}
+#mCatalog .mCard .mIntro .row > div {
+  flex: 1;
+  min-width: 0;
+}
+#mCatalog .mName {
+  text-align: left;
+}
+#mCatalog .mCard {
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--tone) 7%, var(--paper)),
+    var(--paper) 48%
+  );
+}
+@media (min-width: 1180px) {
+  #mCatalog:not(.mFew) .mCard {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #mCatalog:not(.mFew) .mIntro {
+    flex: 1;
+  }
+  #mCatalog:not(.mFew) .mHealth {
+    position: relative;
+  }
+  #mCatalog:not(.mFew) .mRequestScope {
+    margin: 0;
+    position: absolute;
+    bottom: calc(100% + 1px);
+    right: 0;
+    line-height: 1;
+    font-size: 10px;
+  }
 }
 #mTeam .mIdentity b {
   display: block;

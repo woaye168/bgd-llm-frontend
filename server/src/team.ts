@@ -22,7 +22,11 @@ type Participant = {
 };
 type Snapshot = { members: Participant[]; allIncluded: boolean };
 
-export function rangeFor(query: URLSearchParams, now: number): Range {
+export function rangeFor(
+  query: URLSearchParams,
+  now: number,
+  precision: "hour" | "second" = "hour",
+): Range {
   const start = Number(query.get("start"));
   const end = Number(query.get("end"));
   const today = midnight(now);
@@ -40,6 +44,7 @@ export function rangeFor(query: URLSearchParams, now: number): Range {
   ) {
     throw new Failure(400);
   }
+  if (precision === "second") return { start, end: Math.min(now, end) };
   // Canonical end for a live query: all cutoffs within the current reported hour
   // refer to the very same upstream bucket, including a client-supplied day end.
   return { start, end: end >= today ? Math.floor(now / 3600) * 3600 : end };
@@ -59,7 +64,7 @@ function counts(row: Record<string, unknown>): Counts {
 
 // Coalesce concurrent requests. Keep only compact summaries and lookup keys in memory.
 // Rejected tasks are evicted immediately and cannot poison subsequent requests.
-function shortCache<T>(size: number) {
+export function shortCache<T>(size: number) {
   const entries = new Map<string, { until: number; promise: Promise<T> }>();
   return async (key: string, produce: () => Promise<T>) => {
     const existing = entries.get(key);
@@ -343,8 +348,15 @@ async function calendar(
     .map(([time, values]) => ({ time, ...values }));
 }
 
-export function statistics(api: Api, excluded: Set<number>) {
+export function activeRoster(api: Api, excluded: Set<number>) {
   const roster = shortCache<Map<number, Profile>>(1);
+  return () =>
+    roster("active", () =>
+      directory(api, excluded, AbortSignal.timeout(10000)),
+    );
+}
+
+export function statistics(api: Api, roster: ReturnType<typeof activeRoster>) {
   const flows = shortCache<Snapshot>(24);
   // A calendar can never outlive its source snapshot. A new flow or roster forces
   // a fresh calendar even if a previous request started just before cache expiry.
@@ -358,9 +370,7 @@ export function statistics(api: Api, excluded: Set<number>) {
       return path === "/bgd-api/team" ? { members: [] } : { days: [] };
     const key = `${range.start}:${range.end}`;
     const team = await flows(key, async () => {
-      const people = await roster("active", () =>
-        directory(api, excluded, AbortSignal.timeout(10000)),
-      );
+      const people = await roster();
       return flow(api, people, range, AbortSignal.timeout(8000));
     });
     if (path === "/bgd-api/team")

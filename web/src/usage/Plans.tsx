@@ -5,13 +5,7 @@ import { align, count, DAY, object, subscriptionUsage, text, type Money, type Lo
 import { windowQuery } from './source'
 import { animate, Datum, Dialog, NumberParts, useHoverPanel, vars } from './ui'
 
-const palette: Record<string, string> = {
-  gpt: '#6952de',
-  claude: '#c45c32',
-  gemini: '#3478e7',
-  kimi: '#098e86',
-  default: '#667287',
-}
+import { modelTone } from '../models/brands'
 const cycles: Record<string, string[]> = {
   daily: ['日套餐', '今日', '每日'],
   weekly: ['周套餐', '本周', '每周'],
@@ -70,7 +64,7 @@ function describe(
     ...s,
     name,
     theme,
-    color: palette[theme],
+    color: modelTone(name),
     remaining,
     pct,
     cycle,

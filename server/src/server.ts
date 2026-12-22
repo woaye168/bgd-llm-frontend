@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { Failure, newApi, type Config } from './new-api.ts'
-import { rangeFor, statistics } from './team.ts'
+import { activeRoster, rangeFor, statistics } from './team.ts'
+import { healthQuery, modelHealth } from './model-health.ts'
 
 const messages: Record<number, string> = {
   400: '请选择不超过 365 天的有效日期。',
@@ -15,7 +16,9 @@ const messages: Record<number, string> = {
 
 export function createApp(config: Config, clock = () => Math.floor(Date.now() / 1000)) {
   const api = newApi(config)
-  const stats = statistics(api, config.excluded)
+  const roster = activeRoster(api, config.excluded)
+  const stats = statistics(api, roster)
+  const health = modelHealth(api, roster)
   let active = 0
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
@@ -32,12 +35,14 @@ export function createApp(config: Config, clock = () => Math.floor(Date.now() / 
         return
       }
       if (active > 12) throw new Failure(503)
-      const [path, query] = (req.url ?? '').split('?', 2)
-      if (path !== '/bgd-api/team' && path !== '/bgd-api/calendar') throw new Failure(404)
-      const range = rangeFor(new URLSearchParams(query), clock())
+      const [path, query] = (req.url ?? '').split(/\?(.*)/s)
+      const params = new URLSearchParams(query)
+      if (path !== '/bgd-api/team' && path !== '/bgd-api/calendar' && path !== '/bgd-api/model-health') throw new Failure(404)
+      const healthRange = path === '/bgd-api/model-health' ? healthQuery(params, clock()) : undefined
+      const range = healthRange ?? rangeFor(params, clock())
       const visible = await api.visibleModels(req.headers)
       if (res.destroyed) return
-      const data = await stats(path, range, visible)
+      const data = healthRange ? await health(healthRange, visible) : await stats(path, range, visible)
       res.end(JSON.stringify({ success: true, data }))
     } catch (error) {
       res.statusCode = error instanceof Failure ? error.status : 502

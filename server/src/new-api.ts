@@ -59,7 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 }
 
 // These are the only routes on which the service itself supplies credentials.
-type AdminRoute = '/api/user/' | '/api/data/flow' | '/api/data/'
+type AdminRoute = '/api/user/' | '/api/data/flow' | '/api/data/' | '/api/log/'
 type UserRoute = '/api/user/self' | '/api/user/models' | '/api/pricing'
 type Params = Record<string, string | number>
 

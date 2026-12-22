@@ -1,20 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { api, dateTime } from '../shared'
-import { health, healthLabels, type Performance } from './domain'
+import { api, dayStart } from '../shared'
+import {
+  healthPath,
+  liveHours,
+  liveStats,
+  requestAt,
+  requestDetails,
+  requestView,
+  resultLabels,
+  type LiveMetrics,
+  type RequestHealth,
+  type RequestSample,
+} from './requests'
+import './requests.css'
 
 // Expanded catalogs must not issue an unbounded number of simultaneous reads.
 const waiting: (() => void)[] = []
 let active = 0
-async function metrics(name: string, signal: AbortSignal) {
+async function queued<T>(signal: AbortSignal, read: () => Promise<T>) {
   if (active >= 4) await new Promise<void>((resolve) => waiting.push(resolve))
   else active++
   try {
     signal.throwIfAborted()
-    return await api<Performance>(`/api/perf-metrics?model=${encodeURIComponent(name)}&hours=24`, {
-      signal,
-    })
+    return await read()
   } finally {
     const next = waiting.shift()
     if (next) next()
@@ -22,68 +32,37 @@ async function metrics(name: string, signal: AbortSignal) {
   }
 }
 
-const colors = {
-  excellent: 'var(--good)',
-  good: 'var(--good)',
-  warning: '#c08022',
-  critical: '#e35c57',
-  unknown: 'var(--muted)',
-}
-export function Health({ name, userId, now }: { name: string; userId: number; now: number }) {
-  const query = useQuery({
-    queryKey: ['models', userId, 'health', name, Math.floor(now / 3600)],
-    queryFn: ({ signal }) => metrics(name, signal),
-    staleTime: 45_000,
-    refetchInterval: 60_000,
-    retry: false,
-  })
-  const { buckets, current, rate, speed, first } = health(query.isError ? undefined : query.data, now)
-  const [selected, set] = useState<number | null>(null)
-  const wrap = useRef<HTMLDivElement>(null),
-    tip = useRef<HTMLDivElement>(null)
-  const bucket = selected === null ? undefined : buckets[selected]
-  const period =
-    bucket &&
-    `${dateTime(bucket.time).slice(5, 16)} – ${selected === 23 ? '现在' : dateTime(bucket.time + 3600).slice(11, 16)}`
-  const missing = query.isPending ? '加载中' : query.isError ? '暂不可用' : '暂无请求数据'
-  const details =
-    bucket && bucket.state !== 'unknown'
-      ? [
-          ['成功率', bucket.rate],
-          ['首字延迟', bucket.first],
-          ['输出速度', bucket.speed],
-        ]
-      : []
-  const label = bucket?.multiple ? '最低成功率样本' : ''
-  const description =
-    bucket &&
-    [
-      period,
-      label,
-      details.length ? healthLabels[bucket.state] : missing,
-      ...details.map((pair) => pair.join(' ')),
-    ]
-      .filter(Boolean)
-      .join('，')
+function RequestHistory({ name, samples }: { name: string; samples: RequestSample[] }) {
+  const [selection, set] = useState<{ index: number; pinned: boolean } | null>(null)
+  const wrap = useRef<HTMLDivElement>(null)
+  const tip = useRef<HTMLDivElement>(null)
+  const last = samples.length - 1
+  const index = selection?.index ?? last
+  const sample = samples[index] ?? samples[last]
+  const result = resultLabels[sample.state]
+  const position = index === last ? '最新一次' : `倒数第 ${samples.length - index} 次`
+  const details = requestDetails(sample)
+  const description = [position, result, ...details.map((pair) => pair.join(' '))].join('，')
+  const inspecting = selection !== null
+
+  // A rolling set of samples may no longer have the same request at a given index.
+  useLayoutEffect(() => set(null), [samples])
   useLayoutEffect(() => {
-    if (!tip.current || selected === null) return
-    const box = wrap.current!.children[selected].getBoundingClientRect(),
-      tooltip = tip.current
-    tooltip.style.left =
-      Math.max(4, Math.min(innerWidth - tooltip.offsetWidth - 8, box.left + 12)) + 'px'
-    const top =
-      box.bottom + 8 + tooltip.offsetHeight <= innerHeight - 4
-        ? box.bottom + 8
-        : box.top - tooltip.offsetHeight - 8
-    tooltip.style.top = Math.max(4, top) + 'px'
-  }, [selected, description])
-  const inspecting = selected !== null
+    const tooltip = tip.current
+    const box = wrap.current?.children[index]?.getBoundingClientRect()
+    if (!tooltip || !box) return
+    const x = box.left + box.width / 2 - tooltip.offsetWidth / 2
+    const y = box.top - tooltip.offsetHeight - 10
+    tooltip.style.left = Math.max(6, Math.min(innerWidth - tooltip.offsetWidth - 6, x)) + 'px'
+    tooltip.style.top =
+      Math.max(6, y >= 6 ? y : Math.min(box.bottom + 10, innerHeight - tooltip.offsetHeight - 6)) + 'px'
+  }, [index, inspecting, description])
   useEffect(() => {
     if (!inspecting) return
-    const hide = () => set(null),
-      escape = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') hide()
-      }
+    const hide = () => set(null)
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') hide()
+    }
     const outside = (e: PointerEvent) => {
       if (!wrap.current?.contains(e.target as Node)) hide()
     }
@@ -98,88 +77,187 @@ export function Health({ name, userId, now }: { name: string; userId: number; no
       window.removeEventListener('resize', hide)
     }
   }, [inspecting])
-  const status = query.isPending ? '加载中' : query.isError ? '暂不可用' : healthLabels[current]
-  function inspect(x: number) {
-    const rect = wrap.current!.getBoundingClientRect()
-    set(Math.max(0, Math.min(23, Math.floor((24 * (x - rect.left)) / rect.width))))
+
+  function hit(x: number) {
+    const ticks = wrap.current!.children
+    return requestAt(
+      x,
+      ticks[0].getBoundingClientRect().left,
+      ticks[last].getBoundingClientRect().right,
+      samples.length,
+    )
+  }
+  function toggle(at: number | null) {
+    set(at === null || (selection?.pinned && index === at) ? null : { index: at, pinned: true })
   }
   return (
     <>
-      <div className="mHealth">
+      <div
+        className="mHistory"
+        ref={wrap}
+        tabIndex={0}
+        role="slider"
+        aria-label={`${name} 最近请求`}
+        aria-valuemin={0}
+        aria-valuemax={last}
+        aria-valuenow={index}
+        aria-valuetext={description}
+        data-pinned={selection?.pinned}
+        onPointerMove={(e) => {
+          if (
+            e.pointerType === 'touch' ||
+            selection?.pinned ||
+            document.querySelector('.mHistory[data-pinned=true]')
+          )
+            return
+          const at = hit(e.clientX)
+          if (at !== selection?.index) set(at === null ? null : { index: at, pinned: false })
+        }}
+        onPointerLeave={() => {
+          if (!selection?.pinned) set(null)
+        }}
+        onClick={(e) => toggle(e.detail ? hit(e.clientX) : index)}
+        onFocus={(e) => {
+          if (e.currentTarget.matches(':focus-visible')) set({ index: last, pinned: false })
+        }}
+        onBlur={() => set(null)}
+        onKeyDown={(e) => {
+          let at = index
+          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') at = Math.min(index + 1, last)
+          else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') at = Math.max(index - 1, 0)
+          else if (e.key === 'Home') at = 0
+          else if (e.key === 'End') at = last
+          else if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            toggle(index)
+            return
+          } else return
+          e.preventDefault()
+          set({ index: at, pinned: true })
+        }}
+      >
+        {samples.map((item, i) => (
+          <i key={i} data-status={item.state} data-selected={selection?.index === i} />
+        ))}
+      </div>
+      {selection &&
+        createPortal(
+          <div className="mHealthTip" ref={tip} role="tooltip">
+            <div>
+              <strong>
+                <i className="dot" data-status={sample.state} />
+                {result}
+              </strong>
+              <span>{position}</span>
+            </div>
+            {details.map(([key, value]) => (
+              <div key={key}>
+                <span>{key}</span>
+                <b>{value}</b>
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
+
+interface Props {
+  name: string
+  userId: number
+  now: number
+  start: number
+  end: number
+}
+
+export function Health({ name, userId, now, start, end }: Props) {
+  const root = useRef<HTMLDivElement>(null)
+  const [near, setNear] = useState(false)
+  useEffect(() => {
+    if (!window.IntersectionObserver) {
+      setNear(true)
+      return
+    }
+    const observer = new IntersectionObserver((entries) => setNear(entries.at(-1)!.isIntersecting), {
+      rootMargin: '200px 0px',
+    })
+    observer.observe(root.current!)
+    return () => observer.disconnect()
+  }, [])
+
+  const path = healthPath(name, start, end)
+  const live = dayStart(end) === dayStart(now)
+  const query = useQuery({
+    queryKey: ['models', userId, 'health', path],
+    queryFn: ({ signal }) =>
+      queued(signal, async () => requestView(await api<RequestHealth>(path, { signal }))),
+    enabled: near,
+    subscribed: near,
+    staleTime: 45_000,
+    refetchInterval: live ? 60_000 : false,
+    retry: false,
+  })
+  const view = query.isError ? undefined : query.data
+  const hours = liveHours(start, end, now)
+  const readLive = near && !!view?.samples.length && hours !== null
+  const metrics = useQuery({
+    queryKey: ['models', userId, 'liveMetrics', name, dayStart(start), hours],
+    queryFn: ({ signal }) =>
+      queued(signal, () =>
+        api<LiveMetrics>(`/api/perf-metrics?model=${encodeURIComponent(name)}&hours=${hours}`, {
+          signal,
+        }),
+      ),
+    enabled: readLive,
+    subscribed: readLive,
+    staleTime: 45_000,
+    refetchInterval: 60_000,
+    retry: false,
+  })
+  const official =
+    hours && view?.samples.length && !metrics.isError ? liveStats(metrics.data, start, now) : null
+  const stats = official ?? view
+  const labels = {
+    critical: '连续失败',
+    warning: '部分异常',
+    normal: live ? '运行正常' : '表现正常',
+    unknown: view?.samples.length ? '结果不明' : '暂无数据',
+  }
+  const status = view ? labels[view.state] : query.isError ? '暂不可用' : '加载中'
+  return (
+    <>
+      <div className="mHealth" ref={root}>
         <div className="between">
           <span
             className="success"
-            style={{ color: colors[current] }}
-            title="按近 24 小时整体请求成功率判定，包含当前小时"
+            data-state={view?.state ?? 'unknown'}
+            title="按最近请求判定：连续两次失败优先；成功率低于 90% 为部分异常。服务端异常中断计为不成功，结果不明不参与计算。"
           >
             <i className="dot" />
             {status}
           </span>
-          <span>近 24 小时</span>
+          <span>{view?.count}</span>
         </div>
-        <div
-          className="mHistory"
-          ref={wrap}
-          tabIndex={0}
-          role="slider"
-          aria-label={`${name} 每小时健康`}
-          aria-valuemin={0}
-          aria-valuemax={23}
-          aria-valuenow={selected ?? 23}
-          aria-valuetext={description ?? status}
-          onPointerMove={(e) => inspect(e.clientX)}
-          onPointerDown={(e) => inspect(e.clientX)}
-          onPointerLeave={(e) => {
-            if (e.pointerType !== 'touch') set(null)
-          }}
-          onFocus={(e) => {
-            if (e.currentTarget.matches(':focus-visible')) set(23)
-          }}
-          onBlur={() => set(null)}
-          onKeyDown={(e) => {
-            const index = selected ?? 23
-            if (e.key === 'ArrowRight' || e.key === 'ArrowUp') set(Math.min(index + 1, 23))
-            else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') set(Math.max(index - 1, 0))
-            else if (e.key === 'Home') set(0)
-            else if (e.key === 'End') set(23)
-            else return
-            e.preventDefault()
-          }}
-        >
-          {buckets.map((item) => (
-            <i key={item.time} data-status={item.state} />
-          ))}
-        </div>
-        {bucket &&
-          createPortal(
-            <div className="mHealthTip" ref={tip} role="tooltip">
-              <strong>
-                {name} · {details.length ? healthLabels[bucket.state] : missing}
-              </strong>
-              <div>{period}</div>
-              {label && <div>{label}</div>}
-              {details.map(([key, value]) => (
-                <div key={key}>
-                  <span>{key}</span>
-                  <b>{value}</b>
-                </div>
-              ))}
-            </div>,
-            document.body,
-          )}
+        {view?.samples.length ? (
+          <RequestHistory key={path} name={name} samples={view.samples} />
+        ) : (
+          <div className="mHistory">{view?.empty ?? (query.isError ? '无法读取请求数据' : '')}</div>
+        )}
+        {stats?.scope === 'recent' && <small className="mRequestScope">指标仅按近期样本统计</small>}
       </div>
-      <div className="mStats">
+      <div className="mStats" data-scope={stats?.scope ?? 'none'}>
         <div>
-          <small>可用率</small>
-          <b>{rate}</b>
+          <small>成功率</small>
+          <b>{stats?.rate ?? '—'}</b>
         </div>
         <div>
           <small>首字延迟</small>
-          <b>{first}</b>
+          <b>{stats?.first ?? '—'}</b>
         </div>
         <div>
           <small>输出速度</small>
-          <b>{speed}</b>
+          <b>{stats?.speed ?? '—'}</b>
         </div>
       </div>
     </>

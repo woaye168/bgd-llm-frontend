@@ -77,14 +77,13 @@ export function Landing({
                 <Icon name="back" /> {name}
               </a>
               <h1>欢迎回来</h1>
-              <p>登录你的工作室账号</p>
+              <p>登录您的账号</p>
             </div>
             {ready ? (
               <LoginForm onSuccess={onSuccess} />
             ) : (
               <small role="status">正在确认登录状态…</small>
             )}
-            <small>账号由管理员统一分配。</small>
           </div>
           <Wave ambient dark={dark} />
         </>
@@ -92,14 +91,19 @@ export function Landing({
         <section className="hero">
           <Wave dark={dark} />
           <div className="eyebrow blue">{location.host.toUpperCase()}</div>
-          <h1>{name}</h1>
-          <p>内部系统，请勿外传。</p>
+          <h1 className={name.startsWith('B') ? 'brand-leading-b' : undefined}>{name}</h1>
+          <p>把希望的种子撒向世界，相信光！</p>
           <a className="btn primary" href={signedIn ? '#usage' : '#login'}>
             进入控制台 <Icon name="arrow" />
           </a>
-          <div style={{ marginTop: 28 }} className="small muted">
-            <i className="dot" style={{ color: healthy ? 'var(--good)' : 'var(--muted)' }} />　
-            {healthy === null ? '正在连接…' : healthy ? '服务运行正常' : '暂时无法连接'}
+          <div className="hero-notice small muted">
+            <i
+              className="dot"
+              role="img"
+              aria-label={healthy === null ? '正在连接' : healthy ? '服务运行正常' : '暂时无法连接'}
+              style={{ color: healthy ? 'var(--good)' : 'var(--muted)' }}
+            />
+            <span>内部系统，请勿外传和外借</span>
           </div>
         </section>
       )}

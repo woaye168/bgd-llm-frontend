@@ -116,21 +116,67 @@ async function scenario(page: Page, initial = true) {
         return ok({ groups: ['Basic'], max_count: 2 })
       case '/api/pricing':
         return ok(
-          models.map((model_name) => ({
+          models.map((model_name, i) => ({
             model_name,
             enable_groups: ['Basic'],
-            supported_endpoint_types: ['openai-response'],
-            description: '用途：编程\n特点：低延迟\n说明：内部测试',
+            icon: ['OpenAI', 'Kimi', 'Minimax.Color'][i],
+            supported_endpoint_types: i === 0 ? ['openai-response', 'openai'] : ['openai'],
+            description:
+              i === 0
+                ? '接入：仅使用 Responses\n思考强度：low / medium / high / xhigh / max（默认 high）'
+                : '思考强度：low / medium / high / xhigh / max（默认 max）',
           })),
           {
-            supported_endpoint: { 'openai-response': { path: '/v1/responses', method: 'POST' } },
-            model_order: models,
+            supported_endpoint: {
+              'openai-response': { path: '/v1/responses', method: 'POST' },
+              openai: { path: '/v1/chat/completions', method: 'POST' },
+            },
+            model_order: { recommended: models },
           },
         )
+      case '/bgd-api/model-health': {
+        const start = Number(url.searchParams.get('start'))
+        const end = Number(url.searchParams.get('end'))
+        const model = url.searchParams.get('model')
+        if (
+          !models.includes(model ?? '') ||
+          (start + 28800) % 86400 !== 0 ||
+          (end + 28801) % 86400 !== 0
+        )
+          errors.push('invalid period or model')
+        const historical = end < day
+        const total = historical ? 2 : model === models[1] ? 0 : model === models[2] ? 7 : 50
+        const samples = Array.from({ length: total }, (_, i) => ({
+          time: Math.max(start, Math.min(end, now) - total + i),
+          state: historical
+            ? 'failure'
+            : i === 43
+              ? 'unknown'
+              : i === 47
+                ? 'interrupted'
+                : i === 48
+                  ? 'failure'
+                  : 'success',
+          firstMs: 27986,
+          tps: 148.5,
+          durationSec: 38,
+        }))
+        return ok({
+          samples,
+          complete: total < 50,
+          limited: false,
+          summary:
+            total < 50
+              ? { successRate: historical ? 0 : 100, firstMs: historical ? null : 27986, tps: null }
+              : null,
+        })
+      }
       case '/api/perf-metrics/summary':
         return ok({ models: [] })
       case '/api/perf-metrics':
         return ok({
+          window_start: day,
+          window_end: now,
           summary: { success_rate: 98, avg_tps: 55 },
           groups: [{ avg_ttft_ms: 500 }],
           series: [
@@ -210,38 +256,64 @@ async function scenario(page: Page, initial = true) {
   return errors
 }
 
-test('模型色条按成功率判定，整体状态不受上一小时缺样影响', async ({ page }) => {
+test('全部模型按五列自然换行，说明完整且隐藏仅供运维的兼容协议', async ({ page }) => {
+  const errors = await scenario(page)
+  await page.setViewportSize({ width: 2237, height: 1150 })
+  await page.goto('/#models')
+  const cards = page.locator('#mCatalog .mCard')
+  await expect(cards).toHaveCount(12)
+  await expect(page.locator('#pageModels')).toHaveCount(0)
+  const rects = await cards.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().toJSON()))
+  expect(rects[5].top).toBeGreaterThan(rects[4].top)
+  expect(rects[5].left).toBe(rects[0].left)
+  expect(rects[4].top).toBe(rects[0].top)
+  await expect(cards.first().locator('.mProtocols')).toHaveText('Responses')
+  await expect(cards.nth(2)).toContainText('xhigh / max（默认 max）')
+  await page.getByRole('button', { name: 'Chat Completions', exact: true }).click()
+  await expect(cards).toHaveCount(11)
+  await expect(page.locator('[data-card="Model-01"]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('按请求展示最近记录，固定提示、缺样和时间筛选联动', async ({ page }) => {
   const errors = await scenario(page)
   await page.goto('/#models')
   const card = page.locator('.mHealth').first(),
     bar = card.getByRole('slider')
   await expect(card.locator('.success')).toHaveText('运行正常')
   const cells = bar.locator('i')
-  await expect(cells).toHaveCount(24)
-  await expect(cells.nth(20)).toHaveAttribute('data-status', 'excellent')
-  await expect(cells.nth(21)).toHaveAttribute('data-status', 'good')
-  await expect(cells.nth(22)).toHaveAttribute('data-status', 'unknown')
-  await expect(cells.nth(23)).toHaveAttribute('data-status', 'warning')
+  await expect(cells).toHaveCount(50)
+  await expect(cells.nth(20)).toHaveAttribute('data-status', 'success')
+  await expect(cells.nth(43)).toHaveAttribute('data-status', 'unknown')
+  await expect(cells.nth(47)).toHaveAttribute('data-status', 'interrupted')
+  await expect(cells.nth(48)).toHaveAttribute('data-status', 'failure')
+  await expect(page.locator('.mHealth').nth(1)).toContainText('此时段没有请求')
+  await expect(page.locator('.mHistory').nth(2).locator('i')).toHaveCount(7)
   await cells.nth(20).hover()
   const tip = page.getByRole('tooltip')
-  for (const value of ['100.00%', '27.99 s', '148.5 t/s']) await expect(tip).toContainText(value)
+  for (const value of ['请求成功', '27.99 s', '148.5 t/s']) await expect(tip).toContainText(value)
+  await cells.nth(20).click()
+  await page.mouse.move(0, 0)
+  await expect(tip).toBeVisible()
   await bar.focus()
   await bar.press('End')
-  await expect(tip).toContainText('部分异常')
+  await expect(tip).toContainText('最新一次')
   await bar.press('ArrowLeft')
-  await expect(tip).toContainText('暂无请求数据')
-  await expect(tip).not.toContainText('首字延迟')
+  await expect(tip).toContainText('请求失败')
   await bar.press('Escape')
   await expect(tip).toHaveCount(0)
+  await page.getByRole('button', { name: '昨天', exact: true }).click()
+  await expect(cells).toHaveCount(2)
+  await expect(card.locator('.success')).toHaveText('连续失败')
   expect(errors).toEqual([])
 })
 test.describe('触屏时段提示', () => {
   test.use({ hasTouch: true, viewport: { width: 375, height: 812 } })
-  test('点击小时显示数据且不超出屏幕', async ({ page }) => {
+  test('点击单次请求显示数据且不超出屏幕', async ({ page }) => {
     await scenario(page)
     await page.goto('/#models')
     const cell = page.locator('.mHistory').first().locator('i').nth(20)
-    await expect(cell).toHaveAttribute('data-status', 'excellent')
+    await expect(cell).toHaveAttribute('data-status', 'success')
     await cell.tap()
     const tip = page.getByRole('tooltip')
     await expect(tip).toContainText('27.99 s')
@@ -253,6 +325,35 @@ test.describe('触屏时段提示', () => {
     ).toBe(true)
   })
 })
+test('首页标题视觉左对齐、提示间距和登录文案', async ({ page }) => {
+  const errors = await scenario(page, false)
+  await page.goto('/')
+  const hero = page.locator('.hero')
+  await expect(hero.locator('p')).toHaveText('把希望的种子撒向世界，相信光！')
+  await expect(hero.locator('.hero-notice')).toHaveText('内部系统，请勿外传和外借')
+  await expect(hero.locator('.hero-notice .dot')).toHaveAttribute('aria-label', '服务运行正常')
+  for (const width of [1595, 1024, 768, 375, 320]) {
+    await page.setViewportSize({ width, height: 850 })
+    const { spacing, shift, overflow } = await hero.evaluate((root) => {
+      const box = (selector: string) => root.querySelector(selector)!.getBoundingClientRect()
+      const size = parseFloat(getComputedStyle(root.querySelector('h1')!).fontSize)
+      return {
+        spacing: box('.dot + span').left - box('.dot').right,
+        shift: (box('.primary').left - box('h1').left) / size,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      }
+    })
+    expect(spacing).toBeGreaterThanOrEqual(7)
+    expect(overflow).toBeLessThanOrEqual(1)
+    if (width > 690) expect(shift).toBeCloseTo(0.07, 2)
+  }
+  await hero.locator('.primary').click()
+  await expect(page.locator('.login p').first()).toHaveText('登录您的账号')
+  await expect(page.locator('[data-testid=login-form]')).toBeVisible()
+  await expect(page.getByText('账号由管理员统一分配。', { exact: true })).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
 test('登录、主题、刷新、退出后历史不可见', async ({ page }) => {
   const errors = await scenario(page, false)
   await page.goto('/#usage')
@@ -277,7 +378,7 @@ test('登录、主题、刷新、退出后历史不可见', async ({ page }) => 
   expect(errors).toEqual([])
 })
 
-for (const width of [320, 375, 768, 1440, 2560])
+for (const width of [320, 375, 768, 1180, 1440, 2560])
   test(`三页、翻页、跨页与选区 ${width}`, async ({ page }) => {
     const errors = await scenario(page)
     await page.setViewportSize({ width, height: 920 })
@@ -292,6 +393,13 @@ for (const width of [320, 375, 768, 1440, 2560])
     await expect(page.locator('#records tbody tr')).toHaveCount(1)
     await page.locator('nav a[href="#models"]').click()
     await expect(page.getByText('同事甲').first()).toBeVisible()
+    await expect(page.locator('.mHistory').first().locator('i')).toHaveCount(50)
+    expect(
+      await page
+        .locator('.mHistory')
+        .first()
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1)
     await fits()
     await page.getByText('指定时间', { exact: false }).first().click()
     await expect(page.locator('dialog[open]')).toBeVisible()

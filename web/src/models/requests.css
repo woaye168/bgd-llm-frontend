@@ -1,0 +1,110 @@
+.mCard .mHealth {
+  min-width: 0;
+}
+.mCard .mHealth > .between {
+  position: static;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+.mHealth .success[data-state='critical'] {
+  color: #db524c;
+}
+.mHealth .success[data-state='warning'] {
+  color: #c67919;
+}
+.mHealth .success[data-state='unknown'] {
+  color: var(--muted);
+}
+.mCard .mHealth .mHistory {
+  --tick-gap: clamp(1px, calc((100% - 200px) / 49), 1.5px);
+  height: 22px;
+  align-items: center;
+  gap: var(--tick-gap);
+  outline-offset: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mHealth .mHistory:not([role]) {
+  cursor: default;
+}
+/* Size for a full row of 50 even when only one request is available. */
+.mHealth .mHistory i {
+  flex: 0 0 min(6px, calc((100% - 49 * var(--tick-gap)) / 50));
+  height: 100%;
+  border-radius: 1.8px;
+}
+:is(.mHealth, .mHealthTip) [data-status='success'] {
+  background: #24b48a;
+}
+:is(.mHealth, .mHealthTip) [data-status='failure'] {
+  background: #ed625d;
+}
+:is(.mHealth, .mHealthTip) [data-status='interrupted'] {
+  background: #eaa742;
+}
+:is(.mHealth, .mHealthTip) [data-status='unknown'] {
+  background: #a3acbb;
+}
+.mCard .mHealth .mHistory i[data-selected='false'] {
+  transform: none;
+  opacity: 1;
+}
+.mCard .mHealth .mHistory i[data-selected='true'] {
+  position: relative;
+  transform: scaleY(1.2);
+  box-shadow:
+    0 0 0 1px var(--paper),
+    0 0 0 2px var(--muted);
+  opacity: 1;
+}
+.mRequestScope {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+  margin-top: 6px;
+}
+.mHealthTip[role='tooltip'] {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  width: max-content;
+  min-width: min(220px, 94vw);
+  max-width: min(300px, 94vw);
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: #171c31;
+  color: white;
+  box-shadow: 0 8px 28px #0002;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.mHealthTip > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: #c2c9de;
+}
+.mHealthTip > div:first-child {
+  margin-bottom: 4px;
+}
+.mHealthTip strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: white;
+}
+.mHealthTip b {
+  font-weight: 550;
+  color: white;
+}
+@media (max-width: 550px) {
+  .mCard .mHealth .mHistory {
+    height: 20px;
+  }
+}

@@ -1,11 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import Calendar from '../calendar'
 import { api, DAY, dateTime, dayStart, Icon, request, type PageProps } from '../shared'
 import { getKeys } from '../keys/service'
 import { modelScope, permittedModels, stateOf, type KeyMeta } from '../keys/domain'
 import {
-  batchSize,
   catalog,
   preset,
   protocolList,
@@ -206,18 +205,10 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
   const [calendar, openCalendar] = useState(false)
   const [tokenId, setToken] = useState(filters.tokenId)
   const [protocol, setProtocol] = useState('')
-  const [size, setSize] = useState(() => batchSize(innerWidth))
-  const [page, setPage] = useState(0),
-    [expanded, expand] = useState(false)
   const [focus, setFocus] = useState(''),
     [detail, openDetail] = useState('')
   const [metric, setMetric] = useState<Metric>('requests')
   const catalogRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const resize = () => setSize(batchSize(innerWidth))
-    window.addEventListener('resize', resize)
-    return () => window.removeEventListener('resize', resize)
-  }, [])
 
   const directory = useQuery({
     queryKey: ['models', user.id, user.group, 'directory'],
@@ -265,11 +256,6 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
       (!protocol || model.protocols.some((p) => p.type === protocol)) &&
       (!tokenId || keys.scoped?.has(model.name)),
   )
-  const many = visible.length > size,
-    all = expanded && many
-  const index = Math.min(page, Math.max(0, Math.ceil(visible.length / size) - 1))
-  const first = index * size,
-    shown = all ? visible : visible.slice(first, first + size)
   const active = summary.entries.has(focus) ? focus : ''
   const loading = team.isPending || directory.isPending,
     failed = team.isError || directory.isError
@@ -292,8 +278,6 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
   const reset = () => {
     setToken(undefined)
     setProtocol('')
-    setPage(0)
-    expand(false)
   }
   function select(name: string) {
     if (active === name) {
@@ -301,8 +285,6 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
       return
     }
     setFocus(name)
-    const idx = visible.findIndex((item) => item.name === name)
-    if (idx >= 0 && !all) setPage(Math.floor(idx / size))
     requestAnimationFrame(() => {
       const board = document.getElementById('memberRank')
       if (board && board.getBoundingClientRect().top > innerHeight * 0.63) jump('memberRank')
@@ -317,7 +299,7 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
         ],
         { duration: 175, easing: 'ease-out' },
       )
-  }, [protocol, index, all, tokenId, period])
+  }, [protocol, tokenId, period])
 
   return (
     <>
@@ -328,11 +310,7 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
               <button
                 key={p.type}
                 aria-pressed={p.type === protocol}
-                onClick={() => {
-                  setProtocol(p.type)
-                  setPage(0)
-                  expand(false)
-                }}
+                onClick={() => setProtocol(p.type)}
               >
                 {p.label}
               </button>
@@ -362,44 +340,12 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
           ))}
         </div>
       </div>
-      <div id="pageModels" hidden={!many || !!keys.message}>
-        {many && (
-          <div className="row">
-            {all ? (
-              `全部 ${visible.length} 个模型`
-            ) : (
-              <>
-                <button
-                  className="plain"
-                  aria-label="上一组模型"
-                  disabled={index === 0}
-                  onClick={() => setPage(index - 1)}
-                >
-                  <Icon name="back" />
-                </button>
-                {first + 1} – {Math.min(first + size, visible.length)} / {visible.length}
-                <button
-                  className="plain"
-                  aria-label="下一组模型"
-                  disabled={first + size >= visible.length}
-                  onClick={() => setPage(index + 1)}
-                >
-                  <Icon name="arrow" />
-                </button>
-              </>
-            )}
-            <button className="plain blue" aria-expanded={all} onClick={() => expand(!all)}>
-              {all ? '收起' : '展开全部'} <Icon name="down" />
-            </button>
-          </div>
-        )}
-      </div>
       <section
         ref={catalogRef}
-        className={`mCatalog${!many && shown.length < 3 ? ' mFew' : ''}`}
+        className={`mCatalog${visible.length < 3 ? ' mFew' : ''}`}
         id="mCatalog"
         aria-label="模型列表"
-        style={{ '--cards': many ? size : Math.max(1, shown.length) } as CSSProperties}
+        style={{ '--cards': Math.min(5, Math.max(1, visible.length)) } as CSSProperties}
       >
         {directory.isError ? (
           <div className="card mEmpty">
@@ -410,7 +356,7 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
           </div>
         ) : directory.isPending ? (
           <div className="card mEmpty">正在加载模型…</div>
-        ) : !shown.length || keys.message ? (
+        ) : !visible.length || keys.message ? (
           <div className="card mEmpty">
             {keys.message || '没有符合条件的模型。'}
             {(tokenId || protocol) && (
@@ -420,8 +366,8 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
             )}
           </div>
         ) : (
-          shown.map((model) => {
-            const { name, task, spec } = model
+          visible.map((model) => {
+            const { name, vendor, source } = model
             const people = [...summary.entries.get(name)!.users].sort(
               (a, b) => b.cells.get(name)![metric] - a.cells.get(name)![metric],
             )
@@ -439,14 +385,10 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
                         <span>{name}</span>
                         <Icon name="copy" />
                       </button>
-                      <span className="mTask" title={task}>
-                        {task}
-                      </span>
+                      {vendor && <small>{vendor}</small>}
                     </div>
                   </div>
-                  <div className="mSpec" title={spec}>
-                    {spec}
-                  </div>
+                  <div className="mSpec">{source || '暂无描述。'}</div>
                   <div className="mProtocols">
                     {model.protocols.map((p) => (
                       <span key={p.type} title={p.path}>
@@ -455,7 +397,7 @@ export default function Models({ user, now, filters, navigate }: PageProps) {
                     ))}
                   </div>
                 </div>
-                <Health userId={user.id} name={name} now={now} />
+                <Health userId={user.id} name={name} now={now} start={start} end={end} />
                 <div className="mFoot">
                   <button
                     className="plain mPeers"

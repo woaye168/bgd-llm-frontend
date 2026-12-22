@@ -19,7 +19,7 @@
 
 Node 24，在 `web` 中执行 `npm ci`、`npm test`、`npm run build`；用 `npx playwright install chromium` 和 `npm run e2e` 跑合成浏览器验收（Windows 默认使用已安装的 Chrome）。`npm run dev` 启动本地页面；开发代理读取 `NEW_API_URL`，只使用获准的测试实例。不要把任何服务凭据传给 Vite。
 
-在 `server` 中执行 `npm ci`、`npm test`。通过服务端环境变量配置固定上游和专用授权，`npm run verify:upstream` 只读检查三条管理路由，`npm start` 监听 8080。不要直接对公网暴露统计端口。Docker 构建以仓库根为上下文。
+在 `server` 中执行 `npm ci`、`npm test`。通过服务端环境变量配置固定上游和专用授权，`npm run verify:upstream` 只读检查所需的管理路由，`npm start` 监听 8080。不要直接对公网暴露统计端口。Docker 构建以仓库根为上下文。
 
 ## 工程说明
 
