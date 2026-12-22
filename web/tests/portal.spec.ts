@@ -133,7 +133,21 @@ async function scenario(page: Page, initial = true) {
         return ok({
           summary: { success_rate: 98, avg_tps: 55 },
           groups: [{ avg_ttft_ms: 500 }],
-          series: [],
+          series: [
+            {
+              ts: Math.floor(now / 3600) * 3600 - 3 * 3600,
+              success_rate: 100,
+              avg_ttft_ms: 27986,
+              avg_tps: 148.5,
+            },
+            {
+              ts: Math.floor(now / 3600) * 3600 - 2 * 3600,
+              success_rate: 90,
+              avg_ttft_ms: 1000,
+              avg_tps: 30,
+            },
+            { ts: Math.floor(now / 3600) * 3600, success_rate: 70, avg_ttft_ms: 0, avg_tps: 0 },
+          ],
         })
       case '/api/subscription/self':
         return ok({
@@ -196,6 +210,49 @@ async function scenario(page: Page, initial = true) {
   return errors
 }
 
+test('模型色条按成功率判定，整体状态不受上一小时缺样影响', async ({ page }) => {
+  const errors = await scenario(page)
+  await page.goto('/#models')
+  const card = page.locator('.mHealth').first(),
+    bar = card.getByRole('slider')
+  await expect(card.locator('.success')).toHaveText('运行正常')
+  const cells = bar.locator('i')
+  await expect(cells).toHaveCount(24)
+  await expect(cells.nth(20)).toHaveAttribute('data-status', 'excellent')
+  await expect(cells.nth(21)).toHaveAttribute('data-status', 'good')
+  await expect(cells.nth(22)).toHaveAttribute('data-status', 'unknown')
+  await expect(cells.nth(23)).toHaveAttribute('data-status', 'warning')
+  await cells.nth(20).hover()
+  const tip = page.getByRole('tooltip')
+  for (const value of ['100.00%', '27.99 s', '148.5 t/s']) await expect(tip).toContainText(value)
+  await bar.focus()
+  await bar.press('End')
+  await expect(tip).toContainText('部分异常')
+  await bar.press('ArrowLeft')
+  await expect(tip).toContainText('暂无请求数据')
+  await expect(tip).not.toContainText('首字延迟')
+  await bar.press('Escape')
+  await expect(tip).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+test.describe('触屏时段提示', () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 812 } })
+  test('点击小时显示数据且不超出屏幕', async ({ page }) => {
+    await scenario(page)
+    await page.goto('/#models')
+    const cell = page.locator('.mHistory').first().locator('i').nth(20)
+    await expect(cell).toHaveAttribute('data-status', 'excellent')
+    await cell.tap()
+    const tip = page.getByRole('tooltip')
+    await expect(tip).toContainText('27.99 s')
+    expect(
+      await tip.evaluate((el) => {
+        const b = el.getBoundingClientRect()
+        return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight
+      }),
+    ).toBe(true)
+  })
+})
 test('登录、主题、刷新、退出后历史不可见', async ({ page }) => {
   const errors = await scenario(page, false)
   await page.goto('/#usage')

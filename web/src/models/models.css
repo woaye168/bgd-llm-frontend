@@ -20,6 +20,35 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
+.mHealthTip {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  width: max-content;
+  min-width: min(190px, 94vw);
+  max-width: min(300px, 94vw);
+  padding: 11px 14px;
+  border-radius: 11px;
+  background: #171c31;
+  color: white;
+  box-shadow: 0 8px 28px #0002;
+  font-size: 12px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.mHealthTip > div {
+  color: #c2c9de;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.mHealthTip b {
+  color: white;
+  font-weight: 550;
+}
+.mHealthTip div:first-of-type {
+  margin-bottom: 4px;
+}
 #mTeam .mIdentity b {
   display: block;
   overflow: hidden;

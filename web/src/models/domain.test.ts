@@ -108,7 +108,7 @@ describe('shared team totals', () => {
 
 describe('real health samples', () => {
   const now = 100 * 3600 + 123
-  it('maps timestamps to actual buckets; uses the most severe observation and last finished hour', () => {
+  it('maps real hours, uses the lowest-success sample in a shared hour, and grades the summary separately', () => {
     const result = health(
       {
         summary: { success_rate: 97.64, avg_tps: 15.4 },
@@ -124,8 +124,58 @@ describe('real health samples', () => {
       now,
     )
     expect(result.buckets).toHaveLength(24)
-    expect(result.buckets.slice(-4).map((point) => point.state)).toEqual([3, 2, 1, 0])
-    expect(result).toMatchObject({ current: 1, rate: '97.64%', first: '0.67 s', speed: '15.4 t/s' })
+    expect(result.buckets.slice(-4).map((point) => point.state)).toEqual([
+      'unknown',
+      'critical',
+      'good',
+      'excellent',
+    ])
+    expect(result.buckets[22]).toMatchObject({
+      multiple: true,
+      rate: '96.00%',
+      first: '2.50 s',
+      speed: '—',
+    })
+    expect(result).toMatchObject({
+      current: 'good',
+      rate: '97.64%',
+      first: '0.67 s',
+      speed: '15.4 t/s',
+    })
+  })
+  it('uses the same rate bands for high-latency hours and 24h totals', () => {
+    for (const [rate, state] of [
+      [100, 'excellent'],
+      [99.96, 'good'],
+      [90, 'good'],
+      [89.99, 'warning'],
+      [70, 'warning'],
+      [69.99, 'critical'],
+      [0, 'critical'],
+      [-1, 'unknown'],
+      [101, 'unknown'],
+      [NaN, 'unknown'],
+    ] as const) {
+      const sample = { success_rate: rate, avg_ttft_ms: 27986, avg_tps: 148.5 }
+      const result = health({ summary: sample, series: [{ ts: 80 * 3600, ...sample }] }, now)
+      expect(result.current).toBe(state)
+      expect(result.buckets[3].state).toBe(state)
+      expect(result.buckets[22].state).toBe('unknown')
+    }
+  })
+  it('does not infer the overall rate from a single hour or backfill an old point', () => {
+    const result = health(
+      {
+        series: [
+          { ts: 76 * 3600, success_rate: 80 },
+          { ts: 100 * 3600, success_rate: 100, avg_ttft_ms: 0, avg_tps: 0 },
+        ],
+      },
+      now,
+    )
+    expect(result.current).toBe('unknown')
+    expect(result.buckets.filter((p) => p.state !== 'unknown')).toHaveLength(1)
+    expect(result.buckets[23]).toMatchObject({ rate: '100.00%', first: '—', speed: '—' })
   })
   it('does not fabricate percentages, latency, speed, or average unweighted groups', () => {
     expect(
@@ -136,9 +186,9 @@ describe('real health samples', () => {
         },
         now,
       ),
-    ).toMatchObject({ rate: '0.00%', first: '—', speed: '—', current: 3 })
+    ).toMatchObject({ rate: '0.00%', first: '—', speed: '—', current: 'critical' })
     expect(health({ summary: null }, now)).toMatchObject({
-      current: 3,
+      current: 'unknown',
       rate: '—',
       first: '—',
       speed: '—',

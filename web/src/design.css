@@ -3633,13 +3633,16 @@ body.wide .logo svg {
     transform 0.13s,
     opacity 0.13s;
 }
-.mHistory [data-status='1'] {
+.mHistory [data-status='good'] {
+  background: #65d7b5;
+}
+.mHistory [data-status='warning'] {
   background: #eaaa39;
 }
-.mHistory [data-status='2'] {
+.mHistory [data-status='critical'] {
   background: #ed655b;
 }
-.mHistory [data-status='3'] {
+.mHistory [data-status='unknown'] {
   background: var(--off);
 }
 .mHistory:hover i:not(:hover) {

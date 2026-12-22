@@ -219,31 +219,49 @@ export interface Performance {
 const validRate = (rate?: number): rate is number =>
   typeof rate === 'number' && rate >= 0 && rate <= 100
 const positive = (v?: number): v is number => typeof v === 'number' && v > 0 && Number.isFinite(v)
-export const healthLabels = ['正常', '响应较慢', '异常', '暂无数据']
-// Presentation thresholds, not an SLA. Compare only observations, never impute missing hours.
-function grade(point: PerformancePoint) {
-  if (!validRate(point.success_rate)) return 3
-  if (point.success_rate < 95) return 2
-  return positive(point.avg_ttft_ms) && point.avg_ttft_ms >= 2500 ? 1 : 0
+export const healthLabels = {
+  excellent: '运行正常',
+  good: '运行正常',
+  warning: '部分异常',
+  critical: '服务异常',
+  unknown: '暂无数据',
+}
+// The official success-rate bands measure reliability, not generation speed.
+function grade(rate?: number): keyof typeof healthLabels {
+  if (!validRate(rate)) return 'unknown'
+  if (rate === 100) return 'excellent'
+  if (rate >= 90) return 'good'
+  return rate >= 70 ? 'warning' : 'critical'
+}
+function metrics(point?: PerformancePoint | null) {
+  return {
+    state: grade(point?.success_rate),
+    rate: validRate(point?.success_rate) ? `${point.success_rate.toFixed(2)}%` : '—',
+    speed: positive(point?.avg_tps) ? `${+point.avg_tps.toFixed(1)} t/s` : '—',
+    first: positive(point?.avg_ttft_ms) ? `${(point.avg_ttft_ms / 1000).toFixed(2)} s` : '—',
+  }
 }
 export function health(data: Performance | undefined, now: number) {
-  const end = Math.min(data?.window_end || now, now)
+  const end = Math.min(data?.window_end ?? now, now)
   const start = Math.floor(now / 3600) * 3600 - 23 * 3600
-  const buckets = Array.from({ length: 24 }, (_, i) => ({ time: start + i * 3600, state: 3 }))
+  const hours = Array.from({ length: 24 }, () => [] as PerformancePoint[])
   for (const point of data?.series ?? []) {
-    if (point.ts > end || point.ts < (data?.window_start ?? start)) continue
-    const slot = buckets[Math.floor((point.ts - start) / 3600)]
-    const state = grade(point)
-    if (slot && state !== 3) slot.state = slot.state === 3 ? state : Math.max(slot.state, state)
+    if (point.ts > end || point.ts < (data?.window_start ?? start) || !validRate(point.success_rate))
+      continue
+    hours[Math.floor((point.ts - start) / 3600)]?.push(point)
   }
+  const buckets = hours.map((points, i) => {
+    // Some sites sample more frequently. Without sample weights, show the
+    // lowest-success observation and its own timings, not a made-up average.
+    const sample = points.reduce<PerformancePoint | undefined>(
+      (worst, p) => (!worst || p.success_rate! < worst.success_rate! ? p : worst),
+      undefined,
+    )
+    return { time: start + i * 3600, multiple: points.length > 1, ...metrics(sample) }
+  })
   const summary = data?.summary
   const first = data?.groups?.map((group) => group.avg_ttft_ms).filter(positive) ?? []
   const ttft = summary?.avg_ttft_ms ?? (first.length === 1 ? first[0] : undefined)
-  return {
-    buckets,
-    current: buckets[22].state,
-    rate: validRate(summary?.success_rate) ? `${summary.success_rate.toFixed(2)}%` : '—',
-    speed: positive(summary?.avg_tps) ? `${+summary.avg_tps.toFixed(1)} t/s` : '—',
-    first: summary && positive(ttft) ? `${(ttft / 1000).toFixed(2)} s` : '—',
-  }
+  const { state: current, ...values } = metrics(summary && { ...summary, avg_ttft_ms: ttft })
+  return { buckets, current, ...values }
 }
