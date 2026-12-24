@@ -2,7 +2,7 @@
 
 [准备](#quick-start) · [配置](#config) · [镜像](#images) · [启动](#start) · [Nginx](#nginx) · [宝塔](#bt) · [验收](#check) · [更新和卸载](#update) · [排错](#faq)
 
-这套 Compose **只安装成员门户和只读统计服务**，不包含 New API。已有的账号、密钥、计费和模型调用仍由同一个 New API 实例处理。下面以 Linux amd64、宿主机 Nginx、`v1.1.0` 为例。使用其他版本时，镜像、模板和版本号必须来自同一 [Release](https://github.com/woaye168/bgd-llm-frontend/releases)。
+这套 Compose **只安装成员门户和只读统计服务**，不包含 New API。已有的账号、密钥、计费和模型调用仍由同一个 New API 实例处理。下面以 Linux amd64、宿主机 Nginx、`v1.1.1` 为例。使用其他版本时，镜像、模板和版本号必须来自同一 [Release](https://github.com/woaye168/bgd-llm-frontend/releases)。
 
 <a id="quick-start"></a>
 ## 1. 部署前确认
@@ -27,15 +27,15 @@
 
 ```bash
 mkdir -m 700 /opt/bgd-llm && cd /opt/bgd-llm || exit 1
-VERSION=v1.1.0
+VERSION=v1.1.1
 BASE="https://github.com/woaye168/bgd-llm-frontend/releases/download/$VERSION"
 for f in compose.yaml default.env.example bgd-config.example.json; do
   curl -fLsS --retry 3 "$BASE/$f" -o "$f" || exit 1
 done
-cp default.env.example .env && cp bgd-config.example.json bgd-config.json || exit 1
+  cp default.env.example .env || exit 1
 ```
 
-**已有对应标签源码**：将仓库根的 `compose.yaml`、`.env.example`、`bgd-config.example.json` 复制到全新的部署目录，进入该目录，后两个文件分别另存为 `.env` 和 `bgd-config.json`。注意源码环境模板为 `.env.example`，发布附件名为 `default.env.example`。
+**已有对应标签源码**：将仓库根的 `compose.yaml`、`.env.example`、`bgd-config.example.json` 复制到全新的部署目录，进入该目录，将 `.env.example` 另存为 `.env`；公开配置按 `BGD_RUNTIME_DIR` 放置。注意源码环境模板为 `.env.example`，发布附件名为 `default.env.example`。
 
 <a id="config"></a>
 ## 2. 配置服务账号、私有文件和公开地址
@@ -48,40 +48,46 @@ cp default.env.example .env && cp bgd-config.example.json bgd-config.json || exi
 
 ### 私有配置
 
-编辑 `.env`，以实际部署值替换示例，尤其是空白的数字 ID。**不把令牌填到此模板中。**
+编辑 `.env`，以实际部署值替换示例，尤其是空白的数字 ID。**不把令牌填到此模板中。** 默认 `BGD_RUNTIME_DIR=.` 表示运行时文件位于 Compose 项目目录；生产环境可将其设为独立的持久化目录。
 
 | 键 | 说明 |
 |---|---|
-| `BGD_VERSION` | 例如 `v1.1.0`，包含前缀 `v`，不追踪 `latest` |
+| `BGD_VERSION` | 例如 `v1.1.1`，包含前缀 `v`，不追踪 `latest` |
 | `BGD_PORT` | 宿主机回环端口，默认 `8088`；改变时同步修改下文代理和检查命令 |
+| `BGD_RUNTIME_DIR` | `bgd-config.json` 与 `secrets/team_token` 所在目录；默认 `.`。生产环境示例 `/www/bgd-llm-runtime`，需对 Compose 项目目录外的持久路径使用绝对路径 |
 | `NEW_API_URL` | `stats` 能直达、不发生重定向的官方实例根 URL，不含 `/api`、查询参数或凭据。优先 HTTPS。容器内 `localhost` 不是宿主机 |
 | `NEW_API_ADMIN_USER_ID` | 上述专用账号的数字 ID，必须与令牌持有人一致 |
 | `EXCLUDE_USER_IDS` | 可空；用逗号分隔需从团队统计中排除的正整数 ID，如 `12,34`。停用和删除的用户已排除；这不是访问控制开关 |
 
-首次部署在同一目录创建空的凭据文件，不覆盖已有令牌：
+`BGD_RUNTIME_DIR` 指向项目外目录时，在该目录创建运行时文件；默认 `.` 时则仍在 Compose 项目目录创建。不要将两种路径混用：
 
 ```bash
+RUNTIME_DIR="$(grep '^BGD_RUNTIME_DIR=' .env | cut -d= -f2-)"
+test -n "$RUNTIME_DIR" || exit 1
+install -d -m 700 "$RUNTIME_DIR/secrets"
+test -f "$RUNTIME_DIR/bgd-config.json" || cp bgd-config.example.json "$RUNTIME_DIR/bgd-config.json"
+test -f "$RUNTIME_DIR/secrets/team_token" || (umask 077; set -C; : > "$RUNTIME_DIR/secrets/team_token")
 chmod 600 .env
-install -d -m 700 secrets
-(umask 077; set -C; : > secrets/team_token)
 ```
 
-在服务器本地用安全编辑器把管理访问令牌写入 `secrets/team_token`。只写令牌，不带 `Bearer `、引号或变量名。不要用带明文参数的命令、截图、工单或 CI 传递。Compose 只把它以只读文件挂载到 `stats` 的 `/run/secrets/team_token`。
+生产环境将 `.env` 的 `BGD_RUNTIME_DIR` 设为 `/www/bgd-llm-runtime`，并将 `bgd-config.json` 和 `secrets/team_token` 放在该目录。宝塔管理的 Compose 项目目录仍保存 Compose 文件和 `.env`；运行时文件路径由 `BGD_RUNTIME_DIR` 指定。容器重建时应继续使用该 `.env` 和同一 Compose 项目目录。
+
+在服务器本地用安全编辑器把管理访问令牌写入 `$RUNTIME_DIR/secrets/team_token`。只写令牌，不带 `Bearer `、引号或变量名。不要用带明文参数的命令、截图、工单或 CI 传递。Compose 只把它以只读文件挂载到 `stats` 的 `/run/secrets/team_token`；公开配置只读挂载到 Web。`docker compose config` 展开后的宿主机源路径应与 `BGD_RUNTIME_DIR` 一致。
 
 普通 rootful Docker（无 UID 重映射），容器内 `node` 默认 UID 1000。优先保留 root 属主并给它单独的只读 ACL：
 
 ```bash
-chown root:root secrets/team_token
-chmod 600 secrets/team_token
-setfacl -m u:1000:r-- secrets/team_token
-getfacl -n secrets/team_token
+chown root:root "$RUNTIME_DIR/secrets/team_token"
+chmod 600 "$RUNTIME_DIR/secrets/team_token"
+setfacl -m u:1000:r-- "$RUNTIME_DIR/secrets/team_token"
+getfacl -n "$RUNTIME_DIR/secrets/team_token"
 ```
 
-若不支持 ACL，可改用 `chown 1000:1000 secrets/team_token && chmod 400 secrets/team_token`。两种方式都应保护父目录，不允许无关宿主用户遍历；若 UID 1000 对应无关宿主用户，不要向其开放父目录。rootless、用户命名空间或 SELinux 环境需按实际映射和安全策略授权。不要用全目录递归 `chmod` 或 `777` 解决。
+若不支持 ACL，可改用 `chown 1000:1000 "$RUNTIME_DIR/secrets/team_token" && chmod 400 "$RUNTIME_DIR/secrets/team_token"`。两种方式都应保护父目录，不允许无关宿主用户遍历；若 UID 1000 对应无关宿主用户，不要向其开放父目录。rootless、用户命名空间或 SELinux 环境需按实际映射和安全策略授权。不要用全目录递归 `chmod` 或 `777` 解决。
 
 ### 公开配置
 
-编辑 `bgd-config.json`。**整个文件可从公网读取，禁止放入任何凭据或内部配置。**
+编辑 `$RUNTIME_DIR/bgd-config.json`。**整个文件可从公网读取，禁止放入任何凭据或内部配置。**
 
 ```json
 {
@@ -92,12 +98,13 @@ getfacl -n secrets/team_token
 }
 ```
 
-`gateway` 是成员客户端使用的网关根地址，不加 `/v1` 或 `/v1beta`；可与主站不同。`legacy` 指向另一来源的官方控制台，不要填回新版。`links` 可按标题覆盖公开 HTTPS 链接，支持 `DSH`、`AstrLink`、`知屿`、`BGD-NET`、`Clash Verge` 和 `Unhobbling Agent Harnesses`。确认没有私密内容后，**只**将此文件设为 `chmod 644 bgd-config.json`，让非 root Nginx 可读。
+`gateway` 是成员客户端使用的网关根地址，不加 `/v1` 或 `/v1beta`；可与主站不同。`legacy` 指向另一来源的官方控制台，不要填回新版。`links` 可按标题覆盖公开 HTTPS 链接，支持 `DSH`、`AstrLink`、`知屿`、`BGD-NET`、`Clash Verge` 和 `Unhobbling Agent Harnesses`。确认没有私密内容后，**只**将此文件设为 `chmod 644 "$RUNTIME_DIR/bgd-config.json"`，让非 root Nginx 可读。
 
 ```text
 /opt/bgd-llm/
 ├── compose.yaml
-├── .env
+└── .env
+/www/bgd-llm-runtime/
 ├── bgd-config.json
 └── secrets/
     └── team_token
@@ -106,14 +113,14 @@ getfacl -n secrets/team_token
 <a id="images"></a>
 ## 3. 在线拉取或离线导入
 
-在部署目录执行 `docker compose config --quiet` 和 `docker compose config --images`。后者应列出 `ghcr.io/woaye168/bgd-llm-web:v1.1.0` 与 `ghcr.io/woaye168/bgd-llm-server:v1.1.0`（其他版本按实际标签）。若标签不符，请检查当前终端是否导出了覆盖 `.env` 的同名变量。
+在部署目录执行 `docker compose config --quiet` 和 `docker compose config --images`。后者应列出 `ghcr.io/woaye168/bgd-llm-web:v1.1.1` 与 `ghcr.io/woaye168/bgd-llm-server:v1.1.1`（其他版本按实际标签）。若标签不符，请检查当前终端是否导出了覆盖 `.env` 的同名变量。
 
 **在线**：执行 `docker compose pull`。若清单可读但镜像层下载缓慢，先中止本项目的拉取，再走离线路径。
 
 **离线**：在可访问 GitHub 的机器上下载同一个版本的以下四个附件，传到服务器同一独立目录，保留文件名。网络中断后可对未完成的文件使用 `curl -fLsS -C -` 续传。
 
 ```bash
-VERSION=v1.1.0
+VERSION=v1.1.1
 BASE="https://github.com/woaye168/bgd-llm-frontend/releases/download/$VERSION"
 for f in web.sha256 server.sha256 bgd-llm-web-linux-amd64.tar.gz bgd-llm-server-linux-amd64.tar.gz; do
   curl -fLsS --retry 3 "$BASE/$f" -o "$f" || exit 1

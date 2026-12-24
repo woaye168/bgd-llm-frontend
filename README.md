@@ -69,7 +69,7 @@ BGD-LLM 让成员在一个页面查清楚用量来自哪把密钥、哪个模型
 准备 Linux amd64、Docker 与 Compose 插件。可从 [Release](https://github.com/woaye168/bgd-llm-frontend/releases/latest) 下载部署附件，也可以检出稳定标签：
 
 ```sh
-git clone --depth 1 --branch v1.1.0 https://github.com/woaye168/bgd-llm-frontend.git || exit 1
+git clone --depth 1 --branch v1.1.1 https://github.com/woaye168/bgd-llm-frontend.git || exit 1
 mkdir -m 700 bgd-llm && cd bgd-llm || exit 1
 cp ../bgd-llm-frontend/compose.yaml .
 cp ../bgd-llm-frontend/.env.example .env

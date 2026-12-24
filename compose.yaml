@@ -7,7 +7,7 @@ services:
       - "127.0.0.1:${BGD_PORT:-8088}:8080"
     volumes:
       - type: bind
-        source: ./bgd-config.json
+        source: ${BGD_RUNTIME_DIR:-.}/bgd-config.json
         target: /usr/share/nginx/html/bgd-config.json
         read_only: true
         bind: { create_host_path: false }
@@ -26,4 +26,4 @@ services:
     security_opt: ["no-new-privileges:true"]
 secrets:
   team_token:
-    file: ./secrets/team_token
+    file: ${BGD_RUNTIME_DIR:-.}/secrets/team_token

@@ -165,7 +165,7 @@ function Detail({ row: r, money, close }: { row: Log; money: Money; close: () =>
       </section>
       <section className="reqSection">
         <div className="reqTitle">计费</div>
-        <Datum label="额度消耗">{money(r.quota, 4)}</Datum>
+        <Datum label="额度消耗">{money(r.quota, 6)}</Datum>
         <Datum label="额度来源">{r.billing.name}</Datum>
         <Datum label="计费方式">{[billing, unit].filter(Boolean).join(' · ') || '未记录'}</Datum>
         {r.tier && <Datum label="计费档位">{r.tier}</Datum>}
@@ -258,7 +258,7 @@ function Insight({
                 <b>{r.billing.label}</b>
               </div>
               {r.billing.name !== r.billing.label && <strong>{r.billing.name}</strong>}
-              <span className="chargeTotal">{money(r.quota, 4)}</span>
+              <span className="chargeTotal">{money(r.quota, 6)}</span>
             </div>
             <Datum label="密钥分组">{r.group || '—'}</Datum>
             <Datum label="密钥名称">{r.tokenName || '—'}</Datum>
@@ -351,7 +351,7 @@ function useInsight(rows: Log[] | undefined, money: Money) {
       )
     const value =
       kind === 'cost'
-        ? money(row.quota, 4)
+        ? money(row.quota, 6)
         : cache
           ? rateLabel(row.rate, 1)
           : seconds(row.first!) + ' s'
